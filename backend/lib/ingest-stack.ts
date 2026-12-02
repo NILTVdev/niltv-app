@@ -101,6 +101,19 @@ export class IngestStack extends Stack {
       (stage === "prod" ? apiKeyParamName : `/niltv/${stage}/dashboard-dev-api-key`);
     ingestFn.addEnvironment("LIBRARY_SYNC_API_KEY_PARAM", librarySyncKeyParamName);
 
+    // AI tagging at ingest (src/lib/ai-tagging.ts): the Anthropic key is an
+    // SSM SecureString created out-of-band. Until it exists the run logs one
+    // line and skips the pass; storing it turns the pass on without a deploy.
+    // Context `niltv:anthropicKeyParam:{stage}` overrides the name;
+    // `niltv:aiTagSince:{stage}` moves the date from which never-tagged clips
+    // are picked up by the hourly run (older ones are the backfill's).
+    const anthropicKeyParamName =
+      (this.node.tryGetContext(`niltv:anthropicKeyParam:${stage}`) as string | undefined) ?? `/niltv/${stage}/anthropic-api-key`;
+    ingestFn.addEnvironment("ANTHROPIC_API_KEY_PARAM", anthropicKeyParamName);
+    ingestFn.addEnvironment("AI_TAG_MAX_PER_RUN", "24");
+    const aiTagSince = this.node.tryGetContext(`niltv:aiTagSince:${stage}`) as string | undefined;
+    if (aiTagSince) ingestFn.addEnvironment("AI_TAG_SINCE", aiTagSince);
+
     // Same pattern as the api stack: the CloudFront domain comes from cdk.json
     // context so the handler can compose public download URLs for the
     // content-library CSV.
@@ -155,6 +168,7 @@ export class IngestStack extends Stack {
           ...(librarySyncKeyParamName !== apiKeyParamName
             ? [this.formatArn({ service: "ssm", resource: "parameter", resourceName: librarySyncKeyParamName.replace(/^\//, "") })]
             : []),
+          this.formatArn({ service: "ssm", resource: "parameter", resourceName: anthropicKeyParamName.replace(/^\//, "") }),
         ],
       }),
     );

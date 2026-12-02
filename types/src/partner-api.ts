@@ -56,6 +56,12 @@ export const PartnerAsset = z.object({
   sport: z.string().optional(),
   contentType: z.string().optional(),
   school: z.string().optional(),
+  /** every school on the clip, primary first (the single `school` above is the primary) */
+  schools: z.array(z.string()).default([]),
+  /** every sport the clip shows, primary first (the single `sport` above is the primary) */
+  sports: z.array(z.string()).default([]),
+  /** brand names seen or named in the clip */
+  brands: z.array(z.string()).default([]),
   platformIds: z.array(PlatformId),
   /** keyword list built from sport, content type, school and caption keywords; feeds media:keywords */
   tags: z.array(z.string()),

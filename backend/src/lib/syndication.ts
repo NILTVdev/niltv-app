@@ -83,7 +83,31 @@ export function baseEligibility(row: Item, series?: Item, now: Date = new Date()
   if (rights.expiresAt && Date.parse(rights.expiresAt) <= now.getTime()) reasons.push("expired");
 
   if (!resolveSyndicationFiles(row)) reasons.push("no downloadable file");
+  reasons.push(...safetyReasons(row));
   return eligibility(reasons);
+}
+
+/** Prefix of the eligibility reasons the partner safety flags add. */
+export const SAFETY_REASON = "safety flag:";
+
+const SAFETY_FLAGS: Array<[string, string]> = [
+  ["profanity", "profanity"],
+  ["thirdPartyLogos", "third-party logos"],
+  ["copyrightedMusic", "copyrighted music"],
+  ["minors", "minors on screen"],
+];
+
+/**
+ * A partner safety flag set to true (by the Claude pass or a person) holds the
+ * clip off the partner feed until a person clears it. Unchecked (null or
+ * absent) flags do not hold anything back, so rows tagged before the pass
+ * existed keep today's eligibility.
+ */
+export function safetyReasons(row: Item): string[] {
+  const safety = row["safety"];
+  if (typeof safety !== "object" || safety === null || Array.isArray(safety)) return [];
+  const flags = safety as Record<string, unknown>;
+  return SAFETY_FLAGS.filter(([key]) => flags[key] === true).map(([, label]) => `${SAFETY_REASON} ${label}`);
 }
 
 /** Partner-specific part of the rule: has THIS partner licensed this row, and is its term open? */
@@ -449,6 +473,16 @@ export function toPartnerAsset(ctx: AssetContext): PartnerAsset | undefined {
   const sport = typeof row["sport"] === "string" ? row["sport"] : undefined;
   const contentType = typeof row["contentType"] === "string" ? row["contentType"] : undefined;
   const school = typeof row["school"] === "string" && row["school"].length > 0 ? row["school"] : undefined;
+  const textList = (value: unknown): string[] =>
+    Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && v.length > 0) : [];
+  // Lists are additive: a row tagged before the lists existed still reports its single values.
+  const schools = textList(row["schools"]);
+  const sports = textList(row["sports"]);
+  const brands = Array.isArray(row["brands"])
+    ? (row["brands"] as unknown[]).flatMap((b) =>
+        typeof b === "object" && b !== null && typeof (b as Record<string, unknown>)["name"] === "string" ? [String((b as Record<string, unknown>)["name"])] : [],
+      )
+    : [];
 
   return {
     id,
@@ -470,6 +504,9 @@ export function toPartnerAsset(ctx: AssetContext): PartnerAsset | undefined {
     ...(sport ? { sport } : {}),
     ...(contentType ? { contentType } : {}),
     ...(school ? { school } : {}),
+    schools: schools.length > 0 ? schools : school ? [school] : [],
+    sports: sports.length > 0 ? sports : sport && sport !== "none-visible" && sport !== "multi-sport" ? [sport] : [],
+    brands,
     platformIds,
     tags: partnerTags(row),
     files,

@@ -39,9 +39,12 @@ import { GetCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { Channel, Content, Profile } from "@niltv/types";
 import type { ScheduledHandler } from "aws-lambda";
 import { channelContentGsi1Pk, channelKey, configKey, contentKey, getDocClient, profileKey, schoolPolicyKey } from "../../lib/db";
+import { type AiTagJob, anthropicKeyFromSsm, fetchPoster, needsAiTagging, runAiTagging } from "../../lib/ai-tagging";
 import { type EnrichContext, applyEnrichment, profilesByHandle, type SchoolPolicy } from "../../lib/enrich";
+import { anthropicClient, tagWithClaude } from "../../lib/enrich-llm";
 import { defaultLibrarySyncDeps, runLibrarySync } from "../../lib/library-sync";
 import { allProfiles } from "../../lib/roster";
+import { diffFields, updateChanged } from "../../lib/row-update";
 import type { Item } from "../../lib/shape";
 import {
   averageMbps,
@@ -631,7 +634,7 @@ async function ingestPost(
   post: DashboardPost,
   cache: EnsureCache,
   run: EnrichRun,
-): Promise<boolean> {
+): Promise<Item | undefined> {
   const contentId = `ig-${post.ig_post_id}`;
 
   // Download FIRST: if the media URL has already expired, skip without leaving
@@ -639,14 +642,14 @@ async function ingestPost(
   const media = await fetch(post.media_url ?? "");
   if (!media.ok) {
     console.log(`ingest-social: media fetch ${media.status} for ${contentId} (${post.account}) — retrying next run`);
-    return false;
+    return undefined;
   }
   // The scraper falls back to thumbnail_url when IG withholds media_url
   // (e.g. copyrighted audio) — never publish an image as a video.
   const contentType = media.headers.get("content-type") ?? "";
   if (!contentType.startsWith("video/")) {
     console.log(`ingest-social: ${contentId} media is ${contentType || "unknown"} not video — skipping`);
-    return false;
+    return undefined;
   }
   const bytes = Buffer.from(await media.arrayBuffer());
 
@@ -717,14 +720,6 @@ async function ingestPost(
   // rights defaults are derived from it and can be recomputed at any time.
   // The app keeps auto-publishing exactly as before; only the partner surface
   // waits on what the pass could not derive.
-  const ctx: EnrichContext = {
-    profilesByHandle: run.profilesByHandle,
-    ownAccounts: run.ownAccounts,
-    ignoreHandles: run.ignoreHandles,
-    channelName: displayName(post.account),
-    ...(ACCOUNT_SCHOOLS[post.account] ? { accountSchool: ACCOUNT_SCHOOLS[post.account] } : {}),
-    schoolPolicy: run.schoolPolicy,
-  };
   const enriched = applyEnrichment(
     {
       ...entity,
@@ -732,26 +727,27 @@ async function ingestPost(
       ...(posterBytes ? { thumbPath: `/video/${contentId}/poster.jpg` } : {}),
       source: sourceFor(post),
     },
-    ctx,
+    enrichContextFor(post.account, run),
   );
   // The creator credit: a resolved athlete, else the channel pseudo-profile.
   const creditId = typeof enriched["athleteId"] === "string" && !String(enriched["athleteId"]).startsWith("p-") ? String(enriched["athleteId"]) : athleteId;
+  const item: Item = {
+    ...contentKey(contentId),
+    ...enriched,
+    athleteId: creditId,
+    // Original author's IG handle (collab posts) — kept for older readers.
+    ...(post.source_author ? { sourceAuthor: post.source_author } : {}),
+    sourcePostedAt: toIsoDate(post.posted_at),
+    // Published rows carry the sparse GSI keys (Watch grid + creator tab).
+    GSI1PK: channelContentGsi1Pk(channelId),
+    GSI1SK: publishedAt,
+    GSI2PK: profileKey(creditId).PK,
+    GSI2SK: publishedAt,
+  };
   await getDocClient().send(
     new PutCommand({
       TableName: table,
-      Item: {
-        ...contentKey(contentId),
-        ...enriched,
-        athleteId: creditId,
-        // Original author's IG handle (collab posts) — kept for older readers.
-        ...(post.source_author ? { sourceAuthor: post.source_author } : {}),
-        sourcePostedAt: toIsoDate(post.posted_at),
-        // Published rows carry the sparse GSI keys (Watch grid + creator tab).
-        GSI1PK: channelContentGsi1Pk(channelId),
-        GSI1SK: publishedAt,
-        GSI2PK: profileKey(creditId).PK,
-        GSI2SK: publishedAt,
-      },
+      Item: item,
       ConditionExpression: "attribute_not_exists(PK)",
     }),
   );
@@ -759,7 +755,77 @@ async function ingestPost(
     `ingest-social: published ${contentId} (${post.account}, ${bytes.length} bytes, ` +
       `poster=${posterBytes ? "yes" : "no"}, duration=${entity.duration ?? "?"}s)`,
   );
-  return true;
+  return item;
+}
+
+/** The enrichment context for one of our accounts, from the run's shared state. */
+export function enrichContextFor(account: string, run: EnrichRun): EnrichContext {
+  return {
+    profilesByHandle: run.profilesByHandle,
+    ownAccounts: run.ownAccounts,
+    ignoreHandles: run.ignoreHandles,
+    channelName: displayName(account),
+    ...(ACCOUNT_SCHOOLS[account] ? { accountSchool: ACCOUNT_SCHOOLS[account] } : {}),
+    schoolPolicy: run.schoolPolicy,
+  };
+}
+
+/** First day the hourly pass tags never-tagged clips by itself; older clips are the backfill's. */
+export const AI_TAG_SINCE_DEFAULT = "2026-12-01";
+
+/** Fields the tagging write never touches: keys, GSI keys and the credit the bridge stamped. */
+const TAG_WRITE_SKIP = new Set(["PK", "SK", "athleteId"]);
+
+/**
+ * The Claude tagging pass over this run's jobs (lib/ai-tagging): new clips,
+ * captions that changed, and leftovers from a capped run. Each verdict is
+ * merged by the enrichment pass and only the changed fields are written.
+ * Never throws: tagging must not fail ingest.
+ */
+async function tagClips(table: string, jobs: AiTagJob[], run: EnrichRun, remainingMs: () => number): Promise<void> {
+  if (jobs.length === 0) return;
+  try {
+    const { key, reason } = await anthropicKeyFromSsm(process.env.ANTHROPIC_API_KEY_PARAM, async (name) => {
+      const out = await new SSMClient({}).send(new GetParameterCommand({ Name: name, WithDecryption: true }));
+      return out.Parameter?.Value;
+    });
+    if (!key) {
+      console.log(`ai-tagging: skipped for ${jobs.length} clip(s): ${reason}`);
+      return;
+    }
+    const client = anthropicClient(key);
+    const result = await runAiTagging(
+      jobs,
+      { tag: (inputs) => tagWithClaude(inputs, client), fetchPoster: (url) => fetchPoster(url), remainingMs },
+      {
+        playbackBase: process.env.PLAYBACK_BASE_URL ?? "",
+        ...(process.env.AI_TAG_MAX_PER_RUN ? { maxPerRun: Number(process.env.AI_TAG_MAX_PER_RUN) } : {}),
+      },
+    );
+    const originals = new Map(jobs.map((j) => [String(j.row["id"]), j.row]));
+    let written = 0;
+    for (const tagged of result.tagged) {
+      const original = originals.get(String(tagged["id"])) ?? {};
+      const source = (tagged["source"] ?? {}) as Item;
+      const account = String(source["account"] ?? String(tagged["channelId"] ?? "").replace(/^ch-/, ""));
+      const next = applyEnrichment(tagged, enrichContextFor(account, run));
+      const fields = diffFields(original, next).filter((f) => !TAG_WRITE_SKIP.has(f) && !f.startsWith("GSI"));
+      if (fields.length === 0) continue;
+      try {
+        await getDocClient().send(updateChanged(table, String(original["PK"]), String(original["SK"]), next, fields));
+        written += 1;
+      } catch (err) {
+        console.error(`ai-tagging: write failed for ${String(tagged["id"])}`, err);
+      }
+    }
+    console.log(
+      `ai-tagging: ${result.tagged.length - result.refused} tagged, ${result.refused} refused, ${result.failed} failed, ` +
+        `${result.deferred} left for next run, ${written} rows written; tokens in=${result.usage.input} ` +
+        `out=${result.usage.output} cacheRead=${result.usage.cacheRead}`,
+    );
+  } catch (err) {
+    console.error("ai-tagging: pass failed; ingest carries on", err);
+  }
 }
 
 /**
@@ -797,7 +863,7 @@ async function dispatchSiteDeploy(published: number): Promise<void> {
   }
 }
 
-export const handler: ScheduledHandler = async () => {
+export const handler: ScheduledHandler = async (_event, context) => {
   const table = process.env.TABLE_NAME ?? "";
   const outputBucket = process.env.OUTPUT_BUCKET ?? "";
   const maxNewPerRun = Number(process.env.MAX_NEW_PER_RUN ?? "50");
@@ -815,6 +881,10 @@ export const handler: ScheduledHandler = async () => {
   let skippedRemoved = 0;
   let failed = 0;
   let deferred = 0;
+  const aiSince = process.env.AI_TAG_SINCE || AI_TAG_SINCE_DEFAULT;
+  const newRows: AiTagJob[] = [];
+  /** existing rows the tagging pass wants, by content id, with the dashboard's current caption */
+  const retag = new Map<string, string>();
 
   // Newest first (the dashboard already orders posted_at DESC); the per-run cap
   // bounds new mirrors — older backlog drains over subsequent hourly runs. The
@@ -826,7 +896,7 @@ export const handler: ScheduledHandler = async () => {
         TableName: table,
         Key: contentKey(`ig-${post.ig_post_id}`),
         // `removed` is aliased rather than trusted to be an unreserved word.
-        ProjectionExpression: "PK, #removed",
+        ProjectionExpression: "PK, #removed, aiTaggedAt, aiCaptionHash",
         ExpressionAttributeNames: { "#removed": "removed" },
       }),
     );
@@ -841,6 +911,9 @@ export const handler: ScheduledHandler = async () => {
     if (disposition === "published") {
       skippedExisting += 1;
       libraryRows.push(libraryRowFor(post, playbackBase));
+      if (needsAiTagging(existing ?? {}, post.caption, toIsoDate(post.posted_at), aiSince)) {
+        retag.set(`ig-${post.ig_post_id}`, post.caption ?? "");
+      }
       continue;
     }
     if (ingested >= maxNewPerRun) {
@@ -849,8 +922,10 @@ export const handler: ScheduledHandler = async () => {
     }
 
     try {
-      if (await ingestPost(table, outputBucket, post, cache, run)) {
+      const row = await ingestPost(table, outputBucket, post, cache, run);
+      if (row) {
         ingested += 1;
+        newRows.push({ row, caption: post.caption ?? "" });
         libraryRows.push(libraryRowFor(post, playbackBase));
       } else {
         failed += 1;
@@ -860,6 +935,18 @@ export const handler: ScheduledHandler = async () => {
       console.error(`ingest-social: failed on ig-${post.ig_post_id} (${post.account})`, err);
     }
   }
+
+  // Claude tagging (lib/ai-tagging): new clips first, then changed captions
+  // and leftovers, inside the per-run cap. Full rows are read only for the
+  // existing clips that fit under the cap.
+  const aiCap = Number(process.env.AI_TAG_MAX_PER_RUN ?? "24");
+  const aiJobs: AiTagJob[] = [...newRows];
+  for (const [id, caption] of retag) {
+    if (aiJobs.length >= aiCap) break;
+    const { Item: row } = await db.send(new GetCommand({ TableName: table, Key: contentKey(id) }));
+    if (row && row["removed"] !== true) aiJobs.push({ row: row as Item, caption });
+  }
+  await tagClips(table, aiJobs, run, () => context.getRemainingTimeInMillis());
 
   if (playbackBase) {
     // Withheld posts ride along as link-only rows (empty Download Link), and

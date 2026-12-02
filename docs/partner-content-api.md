@@ -26,10 +26,24 @@ defaults to on in dev and off elsewhere (`backend/lib/api-stack.ts`).
 `backend/src/lib/syndication.ts` is the only place that decides what may
 leave the platform. `baseEligibility` (published, not withdrawn, rights
 owned/licensed, school marks cleared, music none/cleared, not expired,
-has a file; availability windows are not enforced) and `partnerScope` (partner active, term
+has a file, no partner safety flag set to true; availability windows are not enforced) and `partnerScope` (partner active, term
 open, series or channel licensed, asset type licensed) are applied by the
 API, the feed builder and the admin surfaces. `toPartnerAsset` turns a row
 into the asset a partner sees; the Media RSS and JSON writers format that.
+
+Safety flags (`safety` on the row: profanity, third-party logos,
+copyrighted music, minors on screen) come from the Claude tagging pass or a
+person. A flag set to true adds a `safety flag: ...` reason and holds the
+clip off every partner until a person clears it. An unchecked flag (null or
+absent) holds nothing back.
+
+Each asset carries its classification twice. The single `sport`, `school`
+and `contentType` fields are the primary values and are unchanged. The
+`schools`, `sports` and `brands` lists were added alongside them: every
+school on the clip with the primary first, every sport the clip shows with
+the primary first, and the brand names seen or named. On rows tagged before
+the lists existed, `schools` and `sports` hold the single value and `brands`
+is empty.
 
 `rightsConfirmed` on a content row keeps its meaning ("fine in our app"). The
 new `rights` record is a separate gate, and an absent record is ineligible.

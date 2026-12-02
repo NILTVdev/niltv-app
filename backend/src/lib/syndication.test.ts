@@ -272,6 +272,29 @@ describe("toPartnerAsset + buildMrss", () => {
     expect(blank?.tags).toEqual([]);
   });
 
+  it("adds schools, sports and brands lists, falling back to the single fields on older rows", () => {
+    const tagged = toPartnerAsset({
+      ...ctx(),
+      row: socialRow({ sport: "basketball", sports: ["basketball", "swim-dive"], school: "Duke", schools: ["Duke", "Vanderbilt"], brands: [{ name: "Example Drinks", sponsored: true }] }),
+    });
+    expect(tagged?.sport).toBe("basketball");
+    expect(tagged?.school).toBe("Duke");
+    expect(tagged?.schools).toEqual(["Duke", "Vanderbilt"]);
+    expect(tagged?.sports).toEqual(["basketball", "swim-dive"]);
+    expect(tagged?.brands).toEqual(["Example Drinks"]);
+    const older = toPartnerAsset({ ...ctx(), row: socialRow({ sport: "lacrosse", school: "Duke" }) });
+    expect(older).toMatchObject({ schools: ["Duke"], sports: ["lacrosse"], brands: [] });
+    const noSport = toPartnerAsset({ ...ctx(), row: socialRow({ sport: "none-visible" }) });
+    expect(noSport?.sports).toEqual([]);
+  });
+
+  it("holds a clip with a partner safety flag; unchecked flags hold nothing", () => {
+    expect(baseEligibility(socialRow({ safety: { profanity: true, thirdPartyLogos: null, copyrightedMusic: false, minors: null } }), undefined, NOW).reasons).toEqual([
+      "safety flag: profanity",
+    ]);
+    expect(baseEligibility(socialRow({ safety: { profanity: null, thirdPartyLogos: null, copyrightedMusic: null, minors: null } }), undefined, NOW).eligible).toBe(true);
+  });
+
   it("emits a Media RSS document with the elements the portals require, escaped", () => {
     const asset = toPartnerAsset({ ...ctx(), row: socialRow({ title: "Cats & dogs <3 🐾 win big", tags: ["duke", "tennis"] }) });
     expect(asset).toBeDefined();

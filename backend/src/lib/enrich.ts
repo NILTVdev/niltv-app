@@ -9,12 +9,23 @@
  *   2. A field named in `row.overrides` is never touched. A person set it.
  *
  * Runs at ingest (ingest-social, the archive importer, uploads) and in the
- * library backfill. The LLM classifier (enrich-llm.ts) is an optional second
- * opinion the caller can merge in when rules are not confident.
+ * library backfill. Claude's stored verdict (`aiVerdict`, written by the
+ * tagging pass in ai-tagging.ts) is merged here on every run, below staff
+ * edits, known facts and clear rules: see `applyEnrichment`.
  */
-import { ContentQc, ContentRights, type ContentType, type Sport, TITLE_NEEDS_WRITING } from "@niltv/types";
+import {
+  type AiSuggestion,
+  AiTagVerdict,
+  ContentQc,
+  ContentRights,
+  type ContentType,
+  type Sport,
+  TAGGABLE_SPORTS,
+  type TagProvenance,
+  TITLE_NEEDS_WRITING,
+} from "@niltv/types";
 import type { Item } from "./shape";
-import { baseEligibility, cleanDescription, cleanTitle, resolveSyndicationFiles, titleCandidate, titleWords } from "./syndication";
+import { baseEligibility, SAFETY_REASON, cleanDescription, cleanTitle, resolveSyndicationFiles, titleCandidate, titleWords } from "./syndication";
 
 /* ── Text extraction ──────────────────────────────────────────────────────── */
 
@@ -501,17 +512,134 @@ export function applyEnrichment(row: Item, ctx: EnrichContext): Item {
   const lead = creditReady ? leadProfile : undefined;
 
   // Classification first: the title ladder reads the school, sport and type.
+  // Order of authority per tag: a staff edit (overrides), then known facts
+  // and clear rules, then Claude's stored verdict.
   const leadName = str(lead?.["name"]);
   const leadSchool = str(lead?.["school"]);
-  const school = leadSchool ?? ctx.accountSchool;
-  if (owned("school") && school) next["school"] = school;
+  const ai = storedVerdict(row["aiVerdict"]);
+  const sources: Record<string, TagProvenance> = {};
+  const mark = (field: string, source: TagProvenance["source"], confidence: number) => {
+    sources[field] = { source, confidence: Math.max(0, Math.min(1, confidence)) };
+  };
+  for (const field of TAG_FIELDS) if (overrides.has(field)) mark(field, "staff", 1);
+  const schoolIndex = knownSchools(ctx);
+  const suggestions: AiSuggestion[] = ai ? [...ai.suggestions] : [];
+
+  // School: the poster's school is a fact (the credited athlete's, else the
+  // campus channel's). Claude only names a primary when there is no fact.
+  const factSchool = leadSchool ?? ctx.accountSchool;
+  const aiSchool = !factSchool && ai?.primarySchool ? schoolIndex.get(ai.primarySchool.toLowerCase()) : undefined;
+  if (ai?.primarySchool && !factSchool && !aiSchool) suggestions.push({ field: "school", value: ai.primarySchool });
+  if (owned("school")) {
+    if (factSchool) {
+      next["school"] = factSchool;
+      mark("school", "rule", 1);
+    } else if (aiSchool && ai) {
+      next["school"] = aiSchool;
+      mark("school", "claude", ai.confidence.school);
+    }
+  }
+  if (owned("schools")) {
+    const others: string[] = [];
+    for (const name of ai?.otherSchools ?? []) {
+      const known = schoolIndex.get(name.toLowerCase());
+      if (known) others.push(known);
+      else suggestions.push({ field: "school", value: name });
+    }
+    const schools = uniq([str(next["school"]), ...others]);
+    if (schools.length > 0 || ai) next["schools"] = schools;
+    if (others.length > 0 && ai) mark("schools", "claude", ai.confidence.school);
+    else if (schools.length > 0) mark("schools", sources["school"]?.source ?? "rule", sources["school"]?.confidence ?? 1);
+  }
+
+  // Sport: a sport hashtag is a clear rule and names the primary. Otherwise
+  // Claude decides whether the clip is ABOUT a sport (null for a vlog or a
+  // skit, stored as none-visible). Without a verdict the weaker caption and
+  // roster hints stand as before.
   const sport = inferSport(str(source["caption"]), str(lead?.["sport"]));
-  if (owned("sport") && sport.sport) next["sport"] = sport.sport;
+  if (owned("sport")) {
+    if (sport.via === "hashtag" && sport.sport) {
+      next["sport"] = sport.sport;
+      mark("sport", "rule", sport.confidence);
+    } else if (ai) {
+      next["sport"] = ai.primarySport ?? "none-visible";
+      mark("sport", "claude", ai.confidence.sport);
+    } else if (sport.sport) {
+      next["sport"] = sport.sport;
+      mark("sport", "rule", sport.confidence);
+    }
+  }
+  if (owned("sports")) {
+    const sports = uniq<Sport>([
+      str(next["sport"]) as Sport | undefined,
+      sport.via === "hashtag" ? sport.sport : undefined,
+      ai?.primarySport,
+      ...(ai?.otherSports ?? []),
+    ]).filter((s) => TAGGABLE.has(s));
+    if (sports.length > 0 || ai) next["sports"] = sports;
+    if (ai) mark("sports", "claude", ai.confidence.sport);
+    else if (sports.length > 0) mark("sports", "rule", sport.confidence);
+  }
+  // The athlete's own sport is kept apart: a soccer player's cooking video is
+  // found under soccer athletes without claiming it shows soccer.
+  const athleteSport = normalizeSport(str(leadProfile?.["sport"]));
+  if (owned("athleteSport")) {
+    if (athleteSport) {
+      next["athleteSport"] = athleteSport;
+      mark("athleteSport", "rule", 1);
+    } else delete next["athleteSport"];
+  }
+
+  // Content type: a hashtag hit (0.9) is a clear rule; below that Claude's
+  // verdict wins. Secondary types collect every other type either source saw.
   const type = inferContentType(str(source["caption"]));
   if (owned("contentType")) {
-    if (type.contentType) next["contentType"] = type.contentType;
-    next["contentTypes"] = type.secondary;
-    next["contentTypeConfidence"] = type.confidence;
+    if (type.contentType && (type.confidence >= 0.9 || !ai)) {
+      next["contentType"] = type.contentType;
+      next["contentTypeConfidence"] = type.confidence;
+      mark("contentType", "rule", type.confidence);
+    } else if (ai) {
+      next["contentType"] = ai.contentType;
+      next["contentTypeConfidence"] = ai.confidence.contentType;
+      mark("contentType", "claude", ai.confidence.contentType);
+    } else {
+      next["contentTypeConfidence"] = type.confidence;
+    }
+    if (owned("contentTypes")) {
+      const primary = next["contentType"];
+      next["contentTypes"] = uniq<ContentType>([
+        ...type.secondary,
+        type.contentType,
+        ...(ai ? [ai.contentType, ...ai.otherContentTypes] : []),
+      ]).filter((t) => t !== primary);
+    }
+  }
+
+  // Tags only Claude gives. Without a verdict the row keeps what it has.
+  if (ai) {
+    if (owned("categories")) {
+      next["categories"] = ai.categories;
+      mark("categories", "claude", ai.confidence.categories);
+    }
+    if (owned("brands")) {
+      next["brands"] = ai.brands;
+      mark("brands", "claude", ai.confidence.brands);
+    }
+    const sponsored = ai.brands.find((b) => b.sponsored);
+    if (owned("sponsor") && sponsored) next["sponsor"] = sponsored.name;
+    if (owned("setting")) {
+      next["setting"] = ai.setting;
+      mark("setting", "claude", ai.confidence.setting);
+    }
+    if (owned("moods")) {
+      next["moods"] = ai.moods.slice(0, 2);
+      mark("moods", "claude", ai.confidence.moods);
+    }
+    if (owned("safety")) {
+      next["safety"] = { ...ai.safety };
+      mark("safety", "claude", ai.confidence.safety);
+    }
+    next["aiSuggestions"] = uniqSuggestions(suggestions);
   }
 
   // Editorial. A row with no source caption falls back to its description,
@@ -539,8 +667,16 @@ export function applyEnrichment(row: Item, ctx: EnrichContext): Item {
     next["titleSource"] = "staff";
   }
   if (owned("description")) next["description"] = editorial.description;
-  if (owned("summary")) next["summary"] = editorial.summary;
-  if (owned("keywords")) next["keywords"] = editorial.keywords;
+  if (owned("summary")) {
+    next["summary"] = ai?.summary || editorial.summary;
+    if (ai?.summary) mark("summary", "claude", 1);
+  }
+  if (owned("keywords")) {
+    const aiKeywords = ai?.keywords.slice(0, 10) ?? [];
+    next["keywords"] = aiKeywords.length > 0 ? aiKeywords : editorial.keywords;
+    if (aiKeywords.length > 0) mark("keywords", "claude", 1);
+  }
+  next["tagSources"] = sources;
 
   // Rights: status, music and marks are rules over the origin and the school
   // policy, recomputed on every pass like any other derived field, unless a
@@ -554,6 +690,60 @@ export function applyEnrichment(row: Item, ctx: EnrichContext): Item {
 
   next["qc"] = qcFor(next, ctx);
   return next;
+}
+
+/* ── AI tag helpers ───────────────────────────────────────────────────────── */
+
+/** Every field the tagging standard covers; an override on any of them is recorded as a staff tag. */
+export const TAG_FIELDS = [
+  "school", "schools", "sport", "sports", "athleteSport", "contentType", "contentTypes", "categories", "brands",
+  "setting", "moods", "safety", "summary", "keywords",
+] as const;
+
+const TAGGABLE: ReadonlySet<string> = new Set(TAGGABLE_SPORTS);
+
+/** The campus channels' schools (display form), which every run knows without a profile. */
+export const CAMPUS_SCHOOLS = [
+  "Baylor", "Duke", "Mississippi State", "NC State", "North Carolina", "Notre Dame", "Syracuse", "Texas A&M", "Vanderbilt", "Wake Forest",
+];
+
+function uniq<T>(values: readonly (T | undefined | null)[]): T[] {
+  const out: T[] = [];
+  for (const v of values) if (v !== undefined && v !== null && !out.includes(v)) out.push(v);
+  return out;
+}
+
+function uniqSuggestions(values: readonly AiSuggestion[]): AiSuggestion[] {
+  const seen = new Set<string>();
+  return values.filter((s) => {
+    const key = `${s.field}:${s.value.toLowerCase()}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** The stored verdict, or undefined when absent or malformed (a bad verdict never breaks the pass). */
+export function storedVerdict(value: unknown): AiTagVerdict | undefined {
+  if (!isRecord(value)) return undefined;
+  const parsed = AiTagVerdict.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
+}
+
+const schoolCache = new WeakMap<ReadonlyMap<string, Item>, Map<string, string>>();
+
+/** Lowercased school name → display form: the campus schools plus every profile's school. */
+function knownSchools(ctx: Pick<EnrichContext, "profilesByHandle">): Map<string, string> {
+  const cached = schoolCache.get(ctx.profilesByHandle);
+  if (cached) return cached;
+  const index = new Map<string, string>();
+  for (const school of CAMPUS_SCHOOLS) index.set(school.toLowerCase(), school);
+  for (const profile of ctx.profilesByHandle.values()) {
+    const school = str(profile["school"])?.trim();
+    if (school && !index.has(school.toLowerCase())) index.set(school.toLowerCase(), school);
+  }
+  schoolCache.set(ctx.profilesByHandle, index);
+  return index;
 }
 
 function findProfile(ctx: EnrichContext, id: string): Item | undefined {
@@ -592,8 +782,10 @@ export function qcFor(row: Item, ctx: Pick<EnrichContext, "series" | "now">): Co
   if (!row["sport"]) tagging.push("sport unknown");
   if (!row["contentType"]) tagging.push("content type unknown");
   if (Array.isArray(row["unresolvedHandles"]) && (row["unresolvedHandles"] as string[]).length > 0) tagging.push("unresolved handles");
+  tagging.push(...reviewReasons(row));
   const base = baseEligibility(row, ctx.series, now);
-  const rightsReasons = base.reasons.filter((r) => /rights|music|marks|expired|available/.test(r));
+  // Safety flags hold a clip for review, not for a rights decision.
+  const rightsReasons = base.reasons.filter((r) => !r.startsWith(SAFETY_REASON) && /rights|music|marks|expired|available/.test(r));
   let partners: ContentQc["partners"] = "ready";
   if (!base.eligible) partners = rightsReasons.length > 0 ? "needs-rights" : "needs-review";
   if (partners === "ready" && tagging.length > 0) partners = "needs-tagging";
@@ -608,4 +800,37 @@ export function qcFor(row: Item, ctx: Pick<EnrichContext, "series" | "now">): Co
     reasons: [...new Set(reasons)],
     at: now.toISOString(),
   });
+}
+
+/** Below this, a primary tag from a rule or Claude waits for a person. */
+export const LOW_CONFIDENCE = 0.6;
+
+const PRIMARY_TAGS: Array<[string, string]> = [
+  ["school", "school"],
+  ["sport", "sport"],
+  ["contentType", "content type"],
+];
+
+/**
+ * The tagging standard's review rules. Safety flags are added by the
+ * eligibility rule instead, since they also hold the clip off the partner
+ * feed. Here: a primary tag under 0.6 on a row Claude has tagged, a content
+ * type of "other", or a value Claude proposed that is not on a list.
+ */
+export function reviewReasons(row: Item): string[] {
+  const reasons: string[] = [];
+  const overrides = new Set(Array.isArray(row["overrides"]) ? (row["overrides"] as string[]) : []);
+  // Rows the Claude pass has not reached keep today's queue, so the weak rule
+  // hints they carry (an athlete's roster sport at 0.4) do not flood it.
+  if (typeof row["aiTaggedAt"] === "string" && isRecord(row["tagSources"])) {
+    const sources = row["tagSources"];
+    for (const [field, label] of PRIMARY_TAGS) {
+      const p = sources[field];
+      if (!isRecord(p) || p["source"] === "staff" || overrides.has(field)) continue;
+      if (typeof p["confidence"] === "number" && p["confidence"] < LOW_CONFIDENCE) reasons.push(`low confidence ${label}`);
+    }
+  }
+  if (row["contentType"] === "other" && !overrides.has("contentType")) reasons.push("content type other");
+  if (Array.isArray(row["aiSuggestions"]) && row["aiSuggestions"].length > 0) reasons.push("new value suggested");
+  return reasons;
 }

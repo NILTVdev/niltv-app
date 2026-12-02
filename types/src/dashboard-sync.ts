@@ -36,8 +36,25 @@ export const DashboardLibraryItem = z.object({
   school: z.string().nullable(),
   content_type: z.string().nullable(),
   content_types: z.array(z.string()),
+  /** Timeless Categories (Music, Comedy, Community, ...) */
   categories: z.array(z.string()),
   sponsor: z.string().nullable(),
+  /** every school on the clip, primary first; `school` above is the primary */
+  schools: z.array(z.string()),
+  /** every sport the clip shows, primary first; `sport` above is the primary */
+  sports: z.array(z.string()),
+  /** brand names seen or named in the clip */
+  brands: z.array(z.string()),
+  /** where the clip was filmed (game, practice, campus, ...) */
+  setting: z.string().nullable(),
+  moods: z.array(z.string()),
+  /** partner safety flags; null means not checked yet */
+  safety: z.object({
+    profanity: z.boolean().nullable(),
+    third_party_logos: z.boolean().nullable(),
+    copyrighted_music: z.boolean().nullable(),
+    minors: z.boolean().nullable(),
+  }),
   /** staff tags set in the admin tool (the content API sends them as partner tags) */
   tags: z.array(z.string()),
   /** "episode" | "clip" | "short", as the content API reports it (unset = clip) */

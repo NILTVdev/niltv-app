@@ -102,3 +102,23 @@ describe("IngestStack library sync", () => {
     expect(actions).toContain("dynamodb:Query");
   });
 });
+
+describe("IngestStack AI tagging key slot", () => {
+  it("points the function at /niltv/{stage}/anthropic-api-key and grants reading it", () => {
+    const dev = synth("dev");
+    const prod = synth("prod");
+    expect(ingestEnv(dev)["ANTHROPIC_API_KEY_PARAM"]).toBe("/niltv/dev/anthropic-api-key");
+    expect(ingestEnv(prod)["ANTHROPIC_API_KEY_PARAM"]).toBe("/niltv/prod/anthropic-api-key");
+    expect(ingestEnv(dev)["AI_TAG_MAX_PER_RUN"]).toBe("24");
+    expect(ssmParams(dev)).toEqual(expect.arrayContaining([expect.stringContaining("parameter/niltv/dev/anthropic-api-key")]));
+    expect(ssmParams(prod)).toEqual(expect.arrayContaining([expect.stringContaining("parameter/niltv/prod/anthropic-api-key")]));
+  });
+
+  it("follows the context overrides for the key name and the start date", () => {
+    const t = synth("dev", { "niltv:anthropicKeyParam:dev": "/niltv/dev/other-anthropic-key", "niltv:aiTagSince:dev": "2026-10-01" });
+    expect(ingestEnv(t)["ANTHROPIC_API_KEY_PARAM"]).toBe("/niltv/dev/other-anthropic-key");
+    expect(ingestEnv(t)["AI_TAG_SINCE"]).toBe("2026-10-01");
+    expect(ssmParams(t)).toEqual(expect.arrayContaining([expect.stringContaining("parameter/niltv/dev/other-anthropic-key")]));
+    expect(ingestEnv(synth("dev"))["AI_TAG_SINCE"]).toBeUndefined();
+  });
+});
