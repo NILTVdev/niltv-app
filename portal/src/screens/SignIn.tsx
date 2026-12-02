@@ -7,10 +7,9 @@ import { NotConfirmedError, confirmPassword, confirmSignUp, forgotPassword, rese
 import { inviteFromUrl, siteSignupUrl } from "../lib/signup";
 import { LegalLinks } from "../ui/bits";
 import { Mark } from "../ui/Brand";
+import { PasswordField } from "../ui/PasswordField";
 
 type Mode = "signin" | "forgot" | "reset" | "confirm";
-
-const PASSWORD_HINT = "At least 8 characters with a number, an uppercase and a lowercase letter.";
 
 /** `notice` explains why sign-in is showing, such as a session that ended. */
 export function SignIn({ onSignedIn, notice: initialNotice }: { onSignedIn: (email: string) => void; notice?: string }) {
@@ -149,17 +148,14 @@ export function SignIn({ onSignedIn, notice: initialNotice }: { onSignedIn: (ema
                 required
               />
             </div>
-            <div className="field">
-              <label htmlFor="si-password">Password</label>
-              <input
-                id="si-password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="current-password"
-                required
-              />
-            </div>
+            <PasswordField
+              id="si-password"
+              label="Password"
+              value={password}
+              onChange={setPassword}
+              autoComplete="current-password"
+              required
+            />
             <button className="btn" type="submit" disabled={busy || !email.trim() || !password}>
               {busy ? "Signing in…" : "Sign in"}
             </button>
@@ -253,21 +249,15 @@ export function SignIn({ onSignedIn, notice: initialNotice }: { onSignedIn: (ema
                 required
               />
             </div>
-            <div className="field">
-              <label htmlFor="rp-new">New password</label>
-              <input
-                id="rp-new"
-                type="password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                autoComplete="new-password"
-                aria-describedby="rp-new-help"
-                required
-              />
-              <span id="rp-new-help" className="hint">
-                {PASSWORD_HINT}
-              </span>
-            </div>
+            <PasswordField
+              id="rp-new"
+              label="New password"
+              value={newPassword}
+              onChange={setNewPassword}
+              autoComplete="new-password"
+              required
+              strength
+            />
             <button className="btn" type="submit" disabled={busy || !email.trim() || !code.trim() || !newPassword}>
               {busy ? "Saving…" : "Set new password"}
             </button>
