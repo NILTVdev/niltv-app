@@ -1,6 +1,8 @@
 /**
- * Messages: channels, groups and desk threads on the left, the open thread
- * on the right. On phones the list and the thread swap. The inbox polls
+ * Messages: groups (channels and made groups together) and desk threads on
+ * the left, the open thread on the right, filling the window. New message,
+ * New group and Edit group open in the right pane. On phones the list and the
+ * thread swap. The inbox polls
  * every 20 s while the tab is visible; the open thread every 5 s. An "@"
  * next to the count means an unread message mentions you.
  */
@@ -12,7 +14,7 @@ import { hasFailed, useOutboxVersion } from "../lib/outbox";
 import { go, pathFor } from "../lib/router";
 import type { ScreenProps } from "../Portal";
 import { useInbox, useOpenDesk } from "../queries";
-import { Avatar, ErrorNote, Loading, PageHead } from "../ui/bits";
+import { Avatar, ErrorNote, Loading } from "../ui/bits";
 import { Link } from "../ui/Link";
 import { useMe } from "../ui/me";
 import { GroupForm } from "./messages/GroupForm";
@@ -39,8 +41,11 @@ export function Messages({ id }: ScreenProps) {
   const [panel, setPanel] = useState<Panel>(null);
 
   const all = inbox.data ?? [];
-  const channels = all.filter((c) => c.kind === "channel").sort(channelSort);
-  const groups = all.filter((c) => c.kind === "group").sort((a, b) => a.title.localeCompare(b.title));
+  // One Groups list: the scoped channels first in their fixed order, then made groups by name.
+  const groups = [
+    ...all.filter((c) => c.kind === "channel").sort(channelSort),
+    ...all.filter((c) => c.kind === "group").sort((a, b) => a.title.localeCompare(b.title)),
+  ];
   const desks = all
     .filter((c) => c.kind === "desk")
     .sort((a, b) => (b.lastMessageAt ?? "").localeCompare(a.lastMessageAt ?? ""));
@@ -56,32 +61,21 @@ export function Messages({ id }: ScreenProps) {
     else openDesk.mutate({ desk: d });
   };
 
-  const sub =
-    member.role === "athlete"
-      ? "Talk with the NIL TV team, your campus, your sport and every athlete in the network."
-      : member.role === "guest"
-        ? "Your groups and your messages with the NIL TV team."
-        : undefined;
-  const access =
-    member.role === "athlete"
-      ? "Your desks and channels"
-      : member.role === "guest"
-        ? "Only the groups you are in"
-        : "Staff and admins";
+  // Picking a conversation closes a New message or group form in the right pane.
+  const [panelFor, setPanelFor] = useState(id);
+  if (panelFor !== id) {
+    setPanelFor(id);
+    setPanel(null);
+  }
 
   const item = (c: ConversationSummary) => {
     const unread = c.unread > 0 && !c.muted;
+    // Groups show the title alone; desk threads show who they are with.
     const icon =
-      c.kind === "desk" ? (
-        staff && c.person ? (
-          <Avatar name={c.person.name} role={c.person.role} />
-        ) : (
-          <Avatar name="NT" team />
-        )
+      c.kind !== "desk" ? null : staff && c.person ? (
+        <Avatar name={c.person.name} role={c.person.role} />
       ) : (
-        <span className="hash" aria-hidden="true">
-          #
-        </span>
+        <Avatar name="NT" team />
       );
     const line =
       c.lastPreview ??
@@ -125,41 +119,41 @@ export function Messages({ id }: ScreenProps) {
     );
   };
 
-  const section = (title: string, list: ConversationSummary[]) =>
-    list.length ? (
-      <Fragment key={title}>
-        <h2 className="grp">{title}</h2>
-        {list.map(item)}
-      </Fragment>
-    ) : null;
+  const canMessage = can("answerDesks");
+  const canGroup = can("manageGroups");
+  const showGroups = groups.length > 0 || canMessage || canGroup;
 
   return (
     <>
-      <PageHead title="Messages" sub={sub} access={access} />
-      {staff ? (
-        <div className="row">
-          {can("answerDesks") ? (
-            <button type="button" className="btn" onClick={() => setPanel({ kind: "new-message" })}>
-              New message
-            </button>
-          ) : null}
-          {can("manageGroups") ? (
-            <button type="button" className="btn ghost" onClick={() => setPanel({ kind: "new-group" })}>
-              New group
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-      {panel?.kind === "new-message" ? <NewDeskMessage onDone={() => setPanel(null)} /> : null}
-      {panel?.kind === "new-group" ? <GroupForm onDone={() => setPanel(null)} /> : null}
-      {panel?.kind === "edit-group" ? <GroupForm key={panel.id} editId={panel.id} onDone={() => setPanel(null)} /> : null}
       <ErrorNote error={inbox.error} onRetry={() => void inbox.refetch()} />
-      <div className={`chat${id ? " show-convo" : ""}`}>
+      <div className={`chat${id || panel ? " show-convo" : ""}`}>
         <nav className="threads" aria-label="Conversations">
+          <div className="threads-head">
+            <h1>Messages</h1>
+          </div>
           {inbox.isPending ? <Loading what="Loading conversations" /> : null}
-          {section("Channels", channels)}
-          {section("Groups", groups)}
-          {section("Desks", desks)}
+          {showGroups ? <h2 className="grp">Groups</h2> : null}
+          {canMessage || canGroup ? (
+            <div className="grp-actions">
+              {canMessage ? (
+                <button type="button" className="btn sm" onClick={() => setPanel({ kind: "new-message" })}>
+                  New message
+                </button>
+              ) : null}
+              {canGroup ? (
+                <button type="button" className="btn ghost sm" onClick={() => setPanel({ kind: "new-group" })}>
+                  New group
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+          {groups.map(item)}
+          {desks.length ? (
+            <Fragment>
+              <h2 className="grp">Desks</h2>
+              {desks.map(item)}
+            </Fragment>
+          ) : null}
           {startable.length ? (
             <div className="deskstart">
               <span className="lbl">Message a desk</span>
@@ -188,16 +182,16 @@ export function Messages({ id }: ScreenProps) {
           ) : null}
         </nav>
         <section className="convo" aria-label="Conversation">
-          {id ? (
-            <Thread
-              key={id}
-              convId={id}
-              summary={current}
-              onEditGroup={(groupId) => {
-                setPanel({ kind: "edit-group", id: groupId });
-                window.scrollTo({ top: 0 });
-              }}
-            />
+          {panel ? (
+            <div className="convo-panel">
+              {panel.kind === "new-message" ? <NewDeskMessage onDone={() => setPanel(null)} /> : null}
+              {panel.kind === "new-group" ? <GroupForm onDone={() => setPanel(null)} /> : null}
+              {panel.kind === "edit-group" ? (
+                <GroupForm key={panel.id} editId={panel.id} onDone={() => setPanel(null)} />
+              ) : null}
+            </div>
+          ) : id ? (
+            <Thread key={id} convId={id} summary={current} onEditGroup={(groupId) => setPanel({ kind: "edit-group", id: groupId })} />
           ) : (
             <div className="convo-empty">Pick a conversation.</div>
           )}
