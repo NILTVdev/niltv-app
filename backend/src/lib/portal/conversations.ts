@@ -57,7 +57,15 @@ import {
   deskGsi1Pk,
   getDocClient,
 } from "../db";
-import { type PendingAttachment, type StoredAttachment, messageLine, presentAttachment, readAttachments, toStored } from "./attachments";
+import {
+  type AttachmentLinks,
+  type PendingAttachment,
+  type StoredAttachment,
+  messageLine,
+  presentAttachment,
+  readAttachments,
+  toStored,
+} from "./attachments";
 import { slugify, ulid } from "./ids";
 
 const table = (): string => process.env.TABLE_NAME ?? "";
@@ -699,7 +707,7 @@ export function presentMessage(
   viewer: PortalMember,
   meta: ConvMeta,
   emails?: ReadonlyMap<string, string>,
-  links?: ReadonlyMap<string, string>,
+  links?: ReadonlyMap<string, AttachmentLinks>,
 ): PortalMessage {
   const staffViewer = isStaffRole(viewer.role);
   const staffAuthor = isStaffRole(message.authorRole);

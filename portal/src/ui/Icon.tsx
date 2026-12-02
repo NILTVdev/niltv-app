@@ -23,6 +23,11 @@ const PATHS = {
   attach: "M20.5 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8",
   photo: "M3 5h18v14H3z M8.5 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M21 15l-5-5-9 9",
   file: "M6 2h8l5 5v15H6z M14 2v5h5",
+  download: "M12 3v12 M7 10l5 5 5-5 M4 20h16",
+  external: "M14 4h6v6 M20 4l-9 9 M18 14v6H4V6h6",
+  close: "M6 6l12 12 M18 6L6 18",
+  video: "M3 6h13v12H3z M16 10l5-3v10l-5-3",
+  audio: "M9 18V5l11-2v13 M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
 } as const;
 
 export type IconName = keyof typeof PATHS;

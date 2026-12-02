@@ -560,14 +560,54 @@ export const attachmentKind = (type: string): AttachmentKind =>
 export const attachmentLimit = (kind: AttachmentKind): number =>
   kind === "image" ? MAX_MESSAGE_IMAGE_BYTES : MAX_MESSAGE_FILE_BYTES;
 
+/** What the portal can show in place, like other messaging apps. Everything else downloads. */
+export const PreviewKind = z.enum(["image", "video", "audio", "pdf", "text"]);
+export type PreviewKind = z.infer<typeof PreviewKind>;
+
+/** By file extension: the preview and the only type it is ever served as. */
+export const PREVIEWABLE: Readonly<Record<string, { preview: PreviewKind; type: string }>> = {
+  jpg: { preview: "image", type: "image/jpeg" },
+  jpeg: { preview: "image", type: "image/jpeg" },
+  png: { preview: "image", type: "image/png" },
+  webp: { preview: "image", type: "image/webp" },
+  gif: { preview: "image", type: "image/gif" },
+  avif: { preview: "image", type: "image/avif" },
+  mp4: { preview: "video", type: "video/mp4" },
+  m4v: { preview: "video", type: "video/mp4" },
+  mov: { preview: "video", type: "video/mp4" },
+  webm: { preview: "video", type: "video/webm" },
+  mp3: { preview: "audio", type: "audio/mpeg" },
+  m4a: { preview: "audio", type: "audio/mp4" },
+  aac: { preview: "audio", type: "audio/aac" },
+  wav: { preview: "audio", type: "audio/wav" },
+  ogg: { preview: "audio", type: "audio/ogg" },
+  oga: { preview: "audio", type: "audio/ogg" },
+  pdf: { preview: "pdf", type: "application/pdf" },
+  txt: { preview: "text", type: "text/plain; charset=utf-8" },
+  md: { preview: "text", type: "text/plain; charset=utf-8" },
+  csv: { preview: "text", type: "text/plain; charset=utf-8" },
+  tsv: { preview: "text", type: "text/plain; charset=utf-8" },
+  json: { preview: "text", type: "text/plain; charset=utf-8" },
+  log: { preview: "text", type: "text/plain; charset=utf-8" },
+};
+
+export const previewFor = (name: string): { preview: PreviewKind; type: string } | undefined => {
+  const dot = name.lastIndexOf(".");
+  return dot < 0 ? undefined : PREVIEWABLE[name.slice(dot + 1).toLowerCase()];
+};
+
 export const MessageAttachment = z.object({
   id: z.string(),
   kind: AttachmentKind,
   name: z.string(),
   size: z.number().int().nonnegative(),
   type: z.string(),
-  /** a short-lived link; absent when the message is hidden from this viewer */
+  /** a short-lived link that downloads the file; absent when the message is hidden from this viewer */
   url: z.string().optional(),
+  /** how the viewer shows it in place; absent when it can only be downloaded */
+  preview: PreviewKind.optional(),
+  /** a short-lived link served for showing in place, with a fixed safe type */
+  previewUrl: z.string().optional(),
 });
 export type MessageAttachment = z.infer<typeof MessageAttachment>;
 

@@ -49,9 +49,11 @@ import {
   READ_LINK_SECONDS,
   type StoredAttachment,
   UPLOAD_LINK_SECONDS,
+  type AttachmentLinks,
   checkAttachment,
+  downloadDisposition,
   newAttachment,
-  readDisposition,
+  previewDisposition,
 } from "../../lib/portal/attachments";
 import { audit } from "../../lib/portal/audit";
 import {
@@ -95,14 +97,20 @@ const getS3 = (): S3Client => (s3 ??= new S3Client({ requestChecksumCalculation:
 const MB = 1024 ** 2;
 const TOO_LARGE = `Photos can be up to ${MAX_MESSAGE_IMAGE_BYTES / MB} MB and other files up to ${MAX_MESSAGE_FILE_BYTES / MB} MB.`;
 
-/** Read links for every attachment on the page. Signing is local, so this costs no network call. */
-async function readLinks(attachments: readonly StoredAttachment[]): Promise<Map<string, string>> {
+const signGet = (key: string, served: { ResponseContentType: string; ResponseContentDisposition: string }) =>
+  getSignedUrl(getS3(), new GetObjectCommand({ Bucket: bucket(), Key: key, ...served }), { expiresIn: READ_LINK_SECONDS });
+
+/** Download and preview links for every attachment on the page. Signing is local, so this costs no network call. */
+async function readLinks(attachments: readonly StoredAttachment[]): Promise<Map<string, AttachmentLinks>> {
   const links = await Promise.all(
-    attachments.map((a) =>
-      getSignedUrl(getS3(), new GetObjectCommand({ Bucket: bucket(), Key: a.key, ...readDisposition(a) }), {
-        expiresIn: READ_LINK_SECONDS,
-      }),
-    ),
+    attachments.map(async (a): Promise<AttachmentLinks> => {
+      const preview = previewDisposition(a);
+      const [url, previewUrl] = await Promise.all([
+        signGet(a.key, downloadDisposition(a)),
+        preview ? signGet(a.key, preview) : Promise.resolve(undefined),
+      ]);
+      return previewUrl ? { url, previewUrl } : { url };
+    }),
   );
   return new Map(attachments.map((a, i) => [a.id, links[i]!]));
 }

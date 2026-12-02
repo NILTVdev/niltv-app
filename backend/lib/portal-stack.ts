@@ -285,7 +285,16 @@ export class PortalStack extends Stack {
       encryption: s3.BucketEncryption.S3_MANAGED,
       enforceSSL: true,
       removalPolicy: RemovalPolicy.RETAIN,
-      cors: [{ allowedOrigins: origins, allowedMethods: [s3.HttpMethods.PUT], allowedHeaders: ["*"], maxAge: 3600 }],
+      // GET: the message viewer reads PDFs and text files into the page.
+      cors: [
+        {
+          allowedOrigins: origins,
+          allowedMethods: [s3.HttpMethods.PUT, s3.HttpMethods.GET],
+          allowedHeaders: ["*"],
+          exposedHeaders: ["Content-Range", "Content-Length"],
+          maxAge: 3600,
+        },
+      ],
       lifecycleRules: [
         { abortIncompleteMultipartUploadAfter: Duration.days(7) },
         { id: "unsent-message-uploads", prefix: "messages/", tagFilters: { pending: "1" }, expiration: Duration.days(1) },

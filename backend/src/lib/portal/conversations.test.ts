@@ -130,9 +130,19 @@ describe("presentMessage", () => {
   };
 
   it("gives attachments their read links and never the storage key", () => {
-    const out = presentMessage(stored, member(), conv(), undefined, new Map([["att-1", "https://signed.example/att-1"]]));
+    const links = new Map([["att-1", { url: "https://signed.example/dl", previewUrl: "https://signed.example/view" }]]);
+    const out = presentMessage(stored, member(), conv(), undefined, links);
     expect(out.attachments).toEqual([
-      { id: "att-1", kind: "image", name: "photo.jpg", size: 2048, type: "image/jpeg", url: "https://signed.example/att-1" },
+      {
+        id: "att-1",
+        kind: "image",
+        name: "photo.jpg",
+        size: 2048,
+        type: "image/jpeg",
+        url: "https://signed.example/dl",
+        preview: "image",
+        previewUrl: "https://signed.example/view",
+      },
     ]);
   });
 
