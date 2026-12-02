@@ -614,7 +614,7 @@ div.mini { cursor: default; }
 .centered { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 24px 16px; }
 .auth { width: min(420px, 100%); display: flex; flex-direction: column; gap: 18px; overflow-wrap: anywhere; }
 .auth .mark { padding: 0; gap: 12px; }
-.auth .mark .logo { height: 64px; }
+.auth .mark .logo { height: 50px; }
 .tagline { font: 600 11px/1.4 var(--label); letter-spacing: 0.22em; text-transform: uppercase; color: var(--gold); margin: 0; }
 /* The title-card slash: the one place besides the logo with the metallic gradient. */
 .slash {
