@@ -406,6 +406,12 @@ export const convClientMsgKey = (convId: string, clientMsgId: string): TableKey 
 
 export const CONV_MSG_SK_PREFIX = "MSG#";
 
+/** CONV#{id} / ATT#{id} — an upload for a message not sent yet; the send removes it. */
+export const convAttachmentKey = (convId: string, attachmentId: string): TableKey => ({
+  PK: `CONV#${convId}`,
+  SK: `ATT#${attachmentId}`,
+});
+
 /**
  * USER#{sub} / CONV#{id} â€” membership plus read state. For channels and
  * groups the row is what grants access; staff get one lazily as their read

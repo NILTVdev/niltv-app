@@ -21,6 +21,8 @@ import { Icon } from "../../ui/Icon";
 import { Link } from "../../ui/Link";
 import { useMe } from "../../ui/me";
 import { useToast } from "../../ui/Toast";
+import { Markdown } from "../../ui/Markdown";
+import { Attachments, PendingAttachments } from "./Attachments";
 import { Composer } from "./Composer";
 import { PushPrompt } from "./PushPrompt";
 import { type PendingMessage, useThread } from "./useThread";
@@ -319,7 +321,8 @@ function MessageRow({
           <p className="hidden">Hidden by staff</p>
         ) : (
           <>
-            <p className="body-text">{m.body}</p>
+            {m.body ? <Markdown text={m.body} linkImages className="md body-text" /> : null}
+            {m.attachments.length ? <Attachments list={m.attachments} /> : null}
             {m.hidden ? <p className="meta">Hidden by staff. Members do not see this message.</p> : null}
           </>
         )}
@@ -337,7 +340,8 @@ function PendingRow({ p, thread }: { p: PendingMessage; thread: ReturnType<typeo
         <div className="who">
           <span>{isStaffRole(member.role) ? "You" : member.name}</span>
         </div>
-        <p>{p.body}</p>
+        {p.body ? <Markdown text={p.body} linkImages className="md body-text" /> : null}
+        {p.attachments?.length ? <PendingAttachments list={p.attachments} /> : null}
         {p.state === "sending" && p.error ? (
           <div className="state" role="status">
             {p.error} It sends on its own when the wait is over.

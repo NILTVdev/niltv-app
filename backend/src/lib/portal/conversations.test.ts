@@ -10,6 +10,7 @@ vi.mock("../db", async (importOriginal) => {
 
 import {
   type ConvMeta,
+  AttachmentGoneError,
   channelId,
   channelScopesFor,
   convAccess,
@@ -18,6 +19,7 @@ import {
   sendMessage,
   setHidden,
   summarize,
+  visibleAttachments,
 } from "./conversations";
 
 const member = (over: Partial<PortalMember> = {}): PortalMember =>
@@ -122,7 +124,25 @@ describe("presentMessage", () => {
     hidden: false,
     mentions: ["u-ath"],
     important: false,
+    attachments: [
+      { id: "att-1", kind: "image" as const, name: "photo.jpg", size: 2048, type: "image/jpeg", key: "messages/ch-everyone/att-1/photo.jpg" },
+    ],
   };
+
+  it("gives attachments their read links and never the storage key", () => {
+    const out = presentMessage(stored, member(), conv(), undefined, new Map([["att-1", "https://signed.example/att-1"]]));
+    expect(out.attachments).toEqual([
+      { id: "att-1", kind: "image", name: "photo.jpg", size: 2048, type: "image/jpeg", url: "https://signed.example/att-1" },
+    ]);
+  });
+
+  it("drops a hidden message's attachments for everyone but staff", () => {
+    const hidden = { ...stored, authorRole: "athlete" as const, hidden: true };
+    expect(presentMessage(hidden, member(), conv()).attachments).toEqual([]);
+    expect(visibleAttachments(hidden, member())).toEqual([]);
+    expect(presentMessage(hidden, member({ sub: "s", role: "admin" }), conv()).attachments).toHaveLength(1);
+    expect(visibleAttachments(hidden, member({ sub: "s", role: "admin" }))).toHaveLength(1);
+  });
 
   it("signs staff posts as the team for athletes, with no staff name", () => {
     const out = presentMessage(stored, member(), conv());
@@ -227,6 +247,45 @@ describe("sendMessage", () => {
       .mockResolvedValue({});
     const out = await sendMessage(member(), "ch-everyone", { clientMsgId: "client-123", body: "hello" });
     expect(out.message?.seq).toBe(6);
+  });
+
+  const upload = {
+    id: "att-1",
+    kind: "file" as const,
+    name: "deck.pdf",
+    size: 900,
+    type: "application/octet-stream",
+    key: "messages/ch-everyone/att-1/deck.pdf",
+    authorSub: "u-ath",
+    at: "2026-12-02T00:00:00.000Z",
+  };
+
+  it("stores attachments without the sender and removes each upload row in the same transaction", async () => {
+    sendMock.mockResolvedValueOnce(metaItem(4)).mockResolvedValue({});
+    const out = await sendMessage(member(), "ch-everyone", { clientMsgId: "client-123", body: "", attachments: [upload] });
+    const tx = sendMock.mock.calls[1]![0].input.TransactItems;
+    expect(tx[1].Put.Item.attachments).toEqual([
+      { id: "att-1", kind: "file", name: "deck.pdf", size: 900, type: "application/octet-stream", key: upload.key },
+    ]);
+    expect(tx[2].Update.ExpressionAttributeValues[":preview"]).toBe("Sent a file");
+    expect(tx[3].Delete).toMatchObject({
+      Key: { PK: "CONV#ch-everyone", SK: "ATT#att-1" },
+      ConditionExpression: "authorSub = :me",
+      ExpressionAttributeValues: { ":me": "u-ath" },
+    });
+    expect(out.message?.attachments).toHaveLength(1);
+  });
+
+  it("refuses an upload another send already used", async () => {
+    sendMock.mockResolvedValueOnce(metaItem(4)).mockRejectedValueOnce(
+      Object.assign(new Error("cancelled"), {
+        name: "TransactionCanceledException",
+        CancellationReasons: [{ Code: "None" }, { Code: "None" }, { Code: "None" }, { Code: "ConditionalCheckFailed" }],
+      }),
+    );
+    await expect(
+      sendMessage(member(), "ch-everyone", { clientMsgId: "client-123", body: "", attachments: [upload] }),
+    ).rejects.toBeInstanceOf(AttachmentGoneError);
   });
 });
 

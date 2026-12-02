@@ -542,6 +542,53 @@ export const ConversationDetail = ConversationSummary.extend({
 });
 export type ConversationDetail = z.infer<typeof ConversationDetail>;
 
+/* ── message attachments ─────────────────────────────────────────────── */
+
+/** Photos show in the thread. GIF is left out for now. */
+export const MESSAGE_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
+export const MAX_MESSAGE_IMAGE_BYTES = 25 * 1024 ** 2;
+export const MAX_MESSAGE_FILE_BYTES = 100 * 1024 ** 2;
+export const MAX_MESSAGE_ATTACHMENTS = 10;
+
+export const AttachmentKind = z.enum(["image", "file"]);
+export type AttachmentKind = z.infer<typeof AttachmentKind>;
+
+/** How a file goes out: a photo shows inline, anything else is a download card. */
+export const attachmentKind = (type: string): AttachmentKind =>
+  (MESSAGE_IMAGE_TYPES as readonly string[]).includes(type.toLowerCase()) ? "image" : "file";
+
+export const attachmentLimit = (kind: AttachmentKind): number =>
+  kind === "image" ? MAX_MESSAGE_IMAGE_BYTES : MAX_MESSAGE_FILE_BYTES;
+
+export const MessageAttachment = z.object({
+  id: z.string(),
+  kind: AttachmentKind,
+  name: z.string(),
+  size: z.number().int().nonnegative(),
+  type: z.string(),
+  /** a short-lived link; absent when the message is hidden from this viewer */
+  url: z.string().optional(),
+});
+export type MessageAttachment = z.infer<typeof MessageAttachment>;
+
+export const AttachmentStartRequest = z
+  .object({
+    name: z.string().trim().min(1).max(255),
+    size: z.number().int().positive(),
+    type: z.string().trim().max(255).default(""),
+  })
+  .refine((r) => r.size <= attachmentLimit(attachmentKind(r.type)), { message: "too large", path: ["size"] });
+export type AttachmentStartRequest = z.infer<typeof AttachmentStartRequest>;
+
+export const AttachmentStartResponse = z.object({
+  id: z.string(),
+  kind: AttachmentKind,
+  uploadUrl: z.string(),
+  /** headers the upload must send exactly as given */
+  headers: z.record(z.string()),
+});
+export type AttachmentStartResponse = z.infer<typeof AttachmentStartResponse>;
+
 export const PortalMessage = z.object({
   id: z.string(),
   convId: z.string(),
@@ -561,6 +608,7 @@ export const PortalMessage = z.object({
   mentions: z.array(z.string()).default([]),
   /** staff flagged an announcement as important: it emails everyone right away */
   important: z.boolean().default(false),
+  attachments: z.array(MessageAttachment).default([]),
 });
 export type PortalMessage = z.infer<typeof PortalMessage>;
 
@@ -575,14 +623,19 @@ export type MessagesResponse = z.infer<typeof MessagesResponse>;
 
 export const MENTION_LIMIT = 20;
 
-export const SendMessageRequest = z.object({
-  clientMsgId: z.string().min(8).max(64),
-  body: z.string().trim().min(1).max(4000),
-  /** subs picked from the @ list; the server drops anyone who cannot read the thread */
-  mentions: z.array(z.string().min(1).max(128)).max(MENTION_LIMIT).default([]),
-  /** staff, Announcements only */
-  important: z.boolean().default(false),
-});
+export const SendMessageRequest = z
+  .object({
+    clientMsgId: z.string().min(8).max(64),
+    /** Markdown. May be empty when the message carries attachments. */
+    body: z.string().trim().max(4000),
+    /** subs picked from the @ list; the server drops anyone who cannot read the thread */
+    mentions: z.array(z.string().min(1).max(128)).max(MENTION_LIMIT).default([]),
+    /** staff, Announcements only */
+    important: z.boolean().default(false),
+    /** uploads started with POST .../attachments and finished by this sender */
+    attachmentIds: z.array(z.string().min(1).max(64)).max(MAX_MESSAGE_ATTACHMENTS).default([]),
+  })
+  .refine((r) => r.body.length > 0 || r.attachmentIds.length > 0, { message: "empty message", path: ["body"] });
 export type SendMessageRequest = z.infer<typeof SendMessageRequest>;
 
 export const ReadRequest = z.object({ seq: z.number().int().nonnegative() });

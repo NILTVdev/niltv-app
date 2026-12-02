@@ -46,6 +46,7 @@ import type { SQSBatchItemFailure, SQSHandler } from "aws-lambda";
 import { z } from "zod";
 import { askClaimKey, askKey, convMessageKey, getDocClient, portalEventKey, portalRequestKey, postingKey } from "../../lib/db";
 import { claimPushSlot, queueSummary } from "../../lib/portal/activity";
+import { messageLine } from "../../lib/portal/attachments";
 import { resolveAudience } from "../../lib/portal/audience";
 import {
   type ConvMeta,
@@ -152,8 +153,12 @@ const StoredMessageRow = z.object({
   hidden: z.boolean().default(false),
   mentions: z.array(z.string()).default([]),
   important: z.boolean().default(false),
+  attachments: z.array(z.object({ kind: z.enum(["image", "file"]) })).default([]),
 });
 type StoredMessageRow = z.infer<typeof StoredMessageRow>;
+
+/** The line a notification quotes: the text without Markdown, or what the message carries. */
+const lineOf = (msg: StoredMessageRow): string => clip(messageLine(msg.body, msg.attachments), 140);
 
 function messagePush(
   member: PortalMember,
@@ -167,7 +172,7 @@ function messagePush(
   const unread = Math.max(1, view.unread);
   const mention = mentioned && meta.kind !== "desk";
   const body = member.notify.previews
-    ? `${author}${mention ? " mentioned you" : ""}: ${clip(msg.body, 140)}`
+    ? `${author}${mention ? " mentioned you" : ""}: ${lineOf(msg)}`
     : mention
       ? `${author} mentioned you`
       : unread > 1
@@ -203,7 +208,7 @@ async function messageNotice(convId: string, messageId: string, reach: Reach): P
         "direct",
         {
           title: msg.authorName,
-          body: m.notify.previews ? clip(msg.body, 140) : `New message to ${DESK_LABELS[meta.desk!]}`,
+          body: m.notify.previews ? lineOf(msg) : `New message to ${DESK_LABELS[meta.desk!]}`,
           url: `/messages/${encodeURIComponent(meta.id)}`,
           tag: `conv-${meta.id}`,
           ...(reach.settings.webPush

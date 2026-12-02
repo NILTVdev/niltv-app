@@ -128,7 +128,7 @@ export function useThread(convId: string, title?: string) {
   /** Send a draft; a retry passes the failed message back with its clientMsgId. */
   const send = useCallback(
     (draft: Draft, clientMsgId: string = newClientMsgId()): Promise<void> => {
-      const { body, mentions, important } = draft;
+      const { body, mentions, important, attachments = [] } = draft;
       // The thread may be closed by the time this settles: everything below
       // goes to the outbox and the query cache, never to component state.
       const sendTitle = titleRef.current;
@@ -141,11 +141,17 @@ export function useThread(convId: string, title?: string) {
         if (signedOut()) return;
         const at = new Date().toISOString();
         updatePending(convId, (list) =>
-          upsertPending(list, { clientMsgId, body, mentions, important, at, state: "sending" }),
+          upsertPending(list, { clientMsgId, body, mentions, important, attachments, at, state: "sending" }),
         );
         let sent = false;
         try {
-          const result = await api.sendMessage(convId, { clientMsgId, body, mentions, important });
+          const result = await api.sendMessage(convId, {
+            clientMsgId,
+            body,
+            mentions,
+            important,
+            attachmentIds: attachments.map((a) => a.id),
+          });
           if (signedOut()) return;
           sent = true;
           if (!result.duplicate) merge([result.message]);
