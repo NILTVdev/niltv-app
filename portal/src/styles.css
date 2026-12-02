@@ -798,3 +798,89 @@ main > .policy { margin-top: 20px; }
 .avail .rl { font-size: 11px; height: 28px; white-space: nowrap; }
 .avail .h { position: sticky; top: 0; z-index: 1; background: var(--surface); min-height: 22px; }
 @media (max-width: 860px) { .avail .h { top: var(--topbar-h, 64px); } }
+
+/* Message attachments and the Markdown bar. Photos sit in a grid that never
+   runs wider than the thread; file cards shrink their name, never the button. */
+.msg .md.body-text { color: var(--text); margin-top: 2px; }
+.msg .md.body-text p { white-space: normal; margin: 0 0 6px; }
+.msg .md.body-text > :last-child { margin-bottom: 0; }
+.msg-atts { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; max-width: 520px; }
+.msg-atts .photos { display: grid; gap: 4px; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); }
+.msg-atts .photos.n2 { --cols: 2; }
+.msg-atts .photos.n3 { --cols: 3; }
+.msg-atts .photos a { display: block; border-radius: 8px; overflow: hidden; background: var(--surface-hi); }
+.msg-atts .photos img { display: block; width: 100%; height: auto; max-height: 360px; object-fit: cover; }
+.msg-atts .photos.n2 img, .msg-atts .photos.n3 img { aspect-ratio: 1; height: 100%; }
+.msg-atts .photo-gone { padding: 10px; font-size: 12px; color: var(--faint); border: 1px dashed var(--border); border-radius: 8px; }
+:is(.filecard, .tray .att) { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+:is(.filecard, .tray) .att-icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; background: var(--surface-hi); color: var(--dim); }
+:is(.filecard, .tray) .att-icon svg { width: 18px; height: 18px; }
+:is(.filecard, .tray) .att-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+:is(.filecard, .tray) .att-name { font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:is(.filecard, .tray) .att-meta { font-size: 11.5px; color: var(--faint); overflow-wrap: anywhere; }
+.filecard .btn { flex: none; }
+.tray { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; max-height: 168px; overflow-y: auto; }
+.tray .att { flex: 0 1 240px; padding: 6px 8px; gap: 8px; }
+.tray .att img { flex: none; width: 36px; height: 36px; object-fit: cover; border-radius: 6px; }
+.tray .att.failed { border-color: var(--red-edge); }
+.tray .att.failed .att-meta { color: var(--err-ink); }
+.tray progress { width: 100%; height: 4px; accent-color: var(--gold); }
+.tray .att-x { flex: none; width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--dim); font-size: 18px; line-height: 1; cursor: pointer; }
+.tray .att-x:hover { background: var(--surface-hi); color: var(--text); }
+.fmtbar { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+.fmtbar .fmt { display: contents; }
+.fmtbar button { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; color: var(--dim); font: 600 12.5px/1 inherit; cursor: pointer; }
+.fmtbar button:hover { background: var(--surface-hi); color: var(--text); }
+.fmtbar button:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+.fmtbar button svg { width: 16px; height: 16px; }
+.fmtbar code { font: 600 12px/1 ui-monospace, Consolas, monospace; }
+.fmtbar .sep { width: 1px; height: 18px; margin: 0 4px; background: var(--border); }
+.composer.dragging { box-shadow: inset 0 0 0 2px var(--gold); background: var(--gold-tint); }
+/* Phone: the box stays roomy. Attach and Photo stay; Markdown is typed by hand. */
+@media (max-width: 640px) {
+  .fmtbar .fmt { display: none; }
+  .tray .att { flex-basis: 100%; }
+  .msg-atts { max-width: 100%; }
+}
+
+/* Attach and Photo as icons beside the box: phones only. */
+.composer .att-inline { display: none; }
+@media (max-width: 640px) {
+  .fmtbar { display: none; }
+  .composer .att-inline { display: flex; flex: none; align-self: flex-end; }
+  .composer .att-inline button {
+    all: unset; cursor: pointer; display: grid; place-items: center; width: 36px; height: var(--tap); border-radius: 8px; color: var(--dim);
+  }
+  .composer .att-inline button:active { background: var(--surface-hi); }
+  .composer .att-inline button:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+  .composer .att-inline svg { width: 20px; height: 20px; }
+}
+
+/* Phone and tablet thread: the conversation runs edge to edge between the top
+   bar (65) and the tab bar (61), with a one-line header, so most of the
+   screen is messages. */
+@media (max-width: 860px) {
+  main:has(> .chat.show-convo) { padding: 0 0 calc(61px + env(safe-area-inset-bottom, 0px)); gap: 0; }
+  .chat.show-convo {
+    border: 0; border-radius: 0;
+    height: calc(100vh - 126px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    height: calc(100dvh - 126px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+  .convo-head { padding: 6px 8px 6px 6px; gap: 6px; flex-wrap: nowrap; }
+  .convo-head .back { width: 40px; height: 40px; background: transparent; }
+  .convo-head .ttl { flex: 1 1 auto; }
+  .convo-head h2 { font-size: 19px; display: block; white-space: nowrap; text-overflow: ellipsis; }
+  .convo-head p { display: none; }
+  .convo-head .row { flex: none; gap: 4px; flex-wrap: nowrap; }
+  .convo-head .btn.sm { min-height: 32px; padding: 4px 10px; font-size: 12px; }
+  .msgs { padding: 12px; gap: 12px; }
+  .msg { gap: 8px; }
+  .msg > .av { width: 30px; height: 30px; font-size: 11px; }
+  .msg .md.body-text, .msg p { font-size: 15px; line-height: 1.45; }
+  .msg-atts .photos img { max-height: 260px; }
+  .composer { padding: 8px 8px 8px 4px; gap: 4px; }
+  .composer form { gap: 4px; }
+  .composer textarea { font-size: 16px; padding: 9px 11px; }
+  .composer .btn[type=submit] { padding-inline: 16px; }
+  .composer .note { padding-left: 8px; }
+}

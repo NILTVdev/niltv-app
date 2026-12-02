@@ -20,6 +20,9 @@ const PATHS = {
   back: "M15 18l-6-6 6-6",
   collapse: "M11 17l-5-5 5-5 M18 17l-5-5 5-5",
   expand: "M13 17l5-5-5-5 M6 17l5-5-5-5",
+  attach: "M20.5 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8",
+  photo: "M3 5h18v14H3z M8.5 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M21 15l-5-5-9 9",
+  file: "M6 2h8l5 5v15H6z M14 2v5h5",
 } as const;
 
 export type IconName = keyof typeof PATHS;

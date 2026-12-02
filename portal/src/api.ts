@@ -12,6 +12,8 @@
 import {
   ApiError as ApiErrorBody,
   ApplicantsResponse,
+  AttachmentStartRequest,
+  AttachmentStartResponse,
   Availability,
   AvailabilityHeatmap,
   ConversationDetail,
@@ -276,6 +278,9 @@ export const api = {
     if (res.status === 201) return { message: await parse(res, path, PortalMessage), duplicate: false };
     return { duplicate: true };
   },
+  /** A link to upload one photo or file for this thread; the next send names its id. */
+  startAttachment: (id: string, input: z.input<typeof AttachmentStartRequest>) =>
+    request("POST", `/v1/conversations/${enc(id)}/attachments`, AttachmentStartResponse, bodyOf(AttachmentStartRequest, input)),
   markRead: (id: string, seq: number) =>
     requestOk("POST", `/v1/conversations/${enc(id)}/read`, bodyOf(ReadRequest, { seq })),
   mute: (id: string, muted: boolean) =>

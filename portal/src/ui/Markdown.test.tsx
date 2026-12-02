@@ -13,6 +13,13 @@ describe("Markdown", () => {
     expect(out).toContain("<table>");
   });
 
+  it("turns an outside image into a plain link in messages", () => {
+    const out = renderToStaticMarkup(<Markdown text="![pixel](https://tracker.example/p.png)" linkImages />);
+    expect(out).not.toContain("<img");
+    expect(out).toContain('href="https://tracker.example/p.png"');
+    expect(out).toContain(">pixel</a>");
+  });
+
   it("keeps a single line break", () => {
     expect(html("one\ntwo")).toContain("<br/>");
   });

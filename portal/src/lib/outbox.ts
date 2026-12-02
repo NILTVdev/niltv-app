@@ -8,11 +8,20 @@
 import { useSyncExternalStore } from "react";
 import type { Mention } from "./mentions";
 
-/** What the composer hands over: the text, who it @mentions, and the Important flag. */
+/** An uploaded file a draft carries; the server id is what the send names. */
+export interface DraftAttachment {
+  id: string;
+  kind: "image" | "file";
+  name: string;
+  size: number;
+}
+
+/** What the composer hands over: the text, who it @mentions, the Important flag and any uploads. */
 export interface Draft {
   body: string;
   mentions: string[];
   important: boolean;
+  attachments?: DraftAttachment[];
 }
 
 export interface PendingMessage extends Draft {

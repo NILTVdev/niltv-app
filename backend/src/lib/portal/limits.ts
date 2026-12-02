@@ -38,6 +38,7 @@ export const ROUTE_LIMITS: Readonly<Record<string, WriteLimit>> = {
   // Claim, release, submit, and staff decide or review.
   "POST /v1/asks/{id}/action": { bucket: "asks", max: 30, windowMs: MINUTE },
   "POST /v1/asks/{id}/uploads": { bucket: "uploads", max: 30, windowMs: MINUTE },
+  "POST /v1/conversations/{id}/attachments": { bucket: "attachments", max: 30, windowMs: MINUTE },
 };
 
 export const RATE_LIMITED_MESSAGE = "Too many in a row. Wait a minute and try again.";

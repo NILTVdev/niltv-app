@@ -274,14 +274,11 @@ export class PortalStack extends Stack {
       DASHBOARD_API_KEY_PARAM: apiKeyParamName,
     });
     membersFn.addToRolePolicy(apiKeyReadPolicy);
-    const conversationsFn = portalFn("ConversationsFn", "conversations", "conversations.ts");
-    const scheduleFn = portalFn("ScheduleFn", "schedule", "schedule.ts");
-    const postingsFn = portalFn("PostingsFn", "postings", "postings.ts");
-    const requestsFn = portalFn("RequestsFn", "requests", "requests.ts");
-
-    // Files athletes send through the Content Hub. Their own bucket: nothing
-    // here reaches the transcoder or the public catalogue. Browsers upload
-    // straight to it with short-lived links; a stalled upload clears itself.
+    // Files athletes send through the Content Hub, and photos and files sent
+    // in messages (messages/). Their own bucket: nothing here reaches the
+    // transcoder or the public catalogue. Browsers upload straight to it with
+    // short-lived links; a stalled upload clears itself, and so does a message
+    // upload that was never sent (still tagged pending after a day).
     const submissionsBucket = new s3.Bucket(this, "SubmissionsBucket", {
       bucketName: `niltv-${stage}-portal-submissions-${this.account}`,
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
@@ -289,8 +286,32 @@ export class PortalStack extends Stack {
       enforceSSL: true,
       removalPolicy: RemovalPolicy.RETAIN,
       cors: [{ allowedOrigins: origins, allowedMethods: [s3.HttpMethods.PUT], allowedHeaders: ["*"], maxAge: 3600 }],
-      lifecycleRules: [{ abortIncompleteMultipartUploadAfter: Duration.days(7) }],
+      lifecycleRules: [
+        { abortIncompleteMultipartUploadAfter: Duration.days(7) },
+        { id: "unsent-message-uploads", prefix: "messages/", tagFilters: { pending: "1" }, expiration: Duration.days(1) },
+      ],
     });
+    const conversationsFn = portalFn("ConversationsFn", "conversations", "conversations.ts", {
+      SUBMISSIONS_BUCKET: submissionsBucket.bucketName,
+    });
+    conversationsFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["s3:PutObject", "s3:PutObjectTagging", "s3:GetObject", "s3:DeleteObjectTagging"],
+        resources: [submissionsBucket.arnForObjects("messages/*")],
+      }),
+    );
+    // So a check on an upload that never arrived reads as missing (404), not denied (403).
+    conversationsFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["s3:ListBucket"],
+        resources: [submissionsBucket.bucketArn],
+        conditions: { StringLike: { "s3:prefix": ["messages/*"] } },
+      }),
+    );
+    const scheduleFn = portalFn("ScheduleFn", "schedule", "schedule.ts");
+    const postingsFn = portalFn("PostingsFn", "postings", "postings.ts");
+    const requestsFn = portalFn("RequestsFn", "requests", "requests.ts");
+
     const asksFn = portalFn("AsksFn", "asks", "asks.ts", { SUBMISSIONS_BUCKET: submissionsBucket.bucketName });
     asksFn.addToRolePolicy(
       new iam.PolicyStatement({
@@ -395,6 +416,7 @@ export class PortalStack extends Stack {
       ["/v1/groups/{id}", [M.PUT], conversationsFn],
       ["/v1/conversations/{id}", [M.GET], conversationsFn],
       ["/v1/conversations/{id}/messages", [M.GET, M.POST], conversationsFn],
+      ["/v1/conversations/{id}/attachments", [M.POST], conversationsFn],
       ["/v1/conversations/{id}/people", [M.GET], conversationsFn],
       ["/v1/conversations/{id}/read", [M.POST], conversationsFn],
       ["/v1/conversations/{id}/mute", [M.PUT], conversationsFn],

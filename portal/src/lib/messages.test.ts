@@ -14,6 +14,7 @@ const msg = (seq: number, over: Partial<PortalMessage> = {}): PortalMessage => (
   hidden: false,
   mentions: [],
   important: false,
+  attachments: [],
   ...over,
 });
 

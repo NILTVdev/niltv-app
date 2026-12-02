@@ -6,7 +6,8 @@
  *   POST /v1/groups · PUT /v1/groups/{id}            admins: create and edit groups
  *   GET  /v1/conversations/{id}                      thread detail + members
  *   GET  /v1/conversations/{id}/messages             history (?before=) or delta poll (?after=)
- *   POST /v1/conversations/{id}/messages             send (with @mentions; staff may flag an announcement important)
+ *   POST /v1/conversations/{id}/attachments          a link to upload one photo or file for the next send
+ *   POST /v1/conversations/{id}/messages             send (Markdown, @mentions, attachments; staff may flag an announcement important)
  *   GET  /v1/conversations/{id}/people?q=            who the @ list offers
  *   POST /v1/conversations/{id}/read                 move the read marker
  *   PUT  /v1/conversations/{id}/mute
@@ -15,8 +16,15 @@
  * Access is decided per request from the membership row (convAccess), so a
  * removed member is locked out on their next call.
  */
+import { DeleteObjectTaggingCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
 import {
+  AttachmentStartRequest,
+  AttachmentStartResponse,
   ConversationDetail,
+  MAX_MESSAGE_FILE_BYTES,
+  MAX_MESSAGE_IMAGE_BYTES,
   GroupUpsertRequest,
   HideMessageRequest,
   InboxResponse,
@@ -32,9 +40,22 @@ import {
   desksFor,
   isStaffRole,
 } from "@niltv/types";
-import { type Result, can, denied } from "../../lib/portal/access";
+import { convAttachmentKey, convClientMsgKey, getDocClient } from "../../lib/db";
+import { type Result, can, conflictResult, denied } from "../../lib/portal/access";
+import {
+  PENDING_TAG,
+  PROBLEM_TEXT,
+  PendingAttachment,
+  READ_LINK_SECONDS,
+  type StoredAttachment,
+  UPLOAD_LINK_SECONDS,
+  checkAttachment,
+  newAttachment,
+  readDisposition,
+} from "../../lib/portal/attachments";
 import { audit } from "../../lib/portal/audit";
 import {
+  AttachmentGoneError,
   type ConvAccess,
   type ConvMeta,
   type Membership,
@@ -57,11 +78,65 @@ import {
   setMuted,
   summarize,
   updateGroupInfo,
+  visibleAttachments,
 } from "../../lib/portal/conversations";
 import { newPortalId } from "../../lib/portal/ids";
 import { formerMember, getMember, getMembers, listMembers, toPerson } from "../../lib/portal/members";
 import { enqueue } from "../../lib/portal/notify";
 import { type RouteContext, badRequest, notFound, ok, portalHandler } from "../../lib/portal/router";
+
+const table = (): string => process.env.TABLE_NAME ?? "";
+const bucket = (): string => process.env.SUBMISSIONS_BUCKET ?? "";
+
+let s3: S3Client | undefined;
+/** No SDK checksum on signed uploads: it would be the checksum of an empty body, and S3 would refuse the file. */
+const getS3 = (): S3Client => (s3 ??= new S3Client({ requestChecksumCalculation: "WHEN_REQUIRED" }));
+
+const MB = 1024 ** 2;
+const TOO_LARGE = `Photos can be up to ${MAX_MESSAGE_IMAGE_BYTES / MB} MB and other files up to ${MAX_MESSAGE_FILE_BYTES / MB} MB.`;
+
+/** Read links for every attachment on the page. Signing is local, so this costs no network call. */
+async function readLinks(attachments: readonly StoredAttachment[]): Promise<Map<string, string>> {
+  const links = await Promise.all(
+    attachments.map((a) =>
+      getSignedUrl(getS3(), new GetObjectCommand({ Bucket: bucket(), Key: a.key, ...readDisposition(a) }), {
+        expiresIn: READ_LINK_SECONDS,
+      }),
+    ),
+  );
+  return new Map(attachments.map((a, i) => [a.id, links[i]!]));
+}
+
+/** The size S3 holds for a key, or undefined when nothing landed. */
+async function landedSize(key: string): Promise<number | undefined> {
+  try {
+    const head = await getS3().send(new HeadObjectCommand({ Bucket: bucket(), Key: key }));
+    return head.ContentLength;
+  } catch (err) {
+    const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
+    if (e.name === "NotFound" || e.name === "NoSuchKey" || e.$metadata?.httpStatusCode === 404) return undefined;
+    throw err;
+  }
+}
+
+/** Check every upload a send names, and keep each from expiring. Returns the rows, or why not. */
+async function claimAttachments(
+  convId: string,
+  senderSub: string,
+  ids: readonly string[],
+): Promise<{ rows: PendingAttachment[] } | { problem: string }> {
+  const rows: PendingAttachment[] = [];
+  for (const id of [...new Set(ids)]) {
+    const out = await getDocClient().send(new GetCommand({ TableName: table(), Key: convAttachmentKey(convId, id) }));
+    const parsed = PendingAttachment.safeParse(out.Item ?? {});
+    const row = parsed.success ? parsed.data : undefined;
+    const problem = checkAttachment(row, senderSub, row ? await landedSize(row.key) : undefined);
+    if (problem || !row) return { problem: PROBLEM_TEXT[problem ?? "missing"] };
+    rows.push(row);
+  }
+  for (const row of rows) await getS3().send(new DeleteObjectTaggingCommand({ Bucket: bucket(), Key: row.key }));
+  return { rows };
+}
 
 type Opened =
   | { refused: Result }
@@ -204,9 +279,10 @@ export const handler = portalHandler({
       limit: Number.isFinite(limit) ? limit : 50,
     });
     const emails = await authorEmails(thread.meta, ctx.caller.member, page.messages.map((m) => m.authorSub));
+    const links = await readLinks(page.messages.flatMap((m) => visibleAttachments(m, ctx.caller.member)));
     return ok(
       MessagesResponse.parse({
-        messages: page.messages.map((m) => presentMessage(m, ctx.caller.member, thread.meta, emails)),
+        messages: page.messages.map((m) => presentMessage(m, ctx.caller.member, thread.meta, emails, links)),
         ...(page.before ? { before: page.before } : {}),
         lastSeq: thread.meta.seq,
       }),
@@ -219,22 +295,71 @@ export const handler = portalHandler({
     if (!thread.access.post) return denied("STAFF_ONLY", "Only staff post here.");
     const req = ctx.body(SendMessageRequest);
     if (!req) return badRequest();
+    let attachments: PendingAttachment[] = [];
+    if (req.attachmentIds.length) {
+      // A resend of a message that already landed: its uploads are spent, so answer before checking them.
+      const guard = await getDocClient().send(
+        new GetCommand({ TableName: table(), Key: convClientMsgKey(thread.meta.id, req.clientMsgId) }),
+      );
+      if (guard.Item) return ok(PortalAck.parse({ status: "ok", duplicate: true }));
+      const claimed = await claimAttachments(thread.meta.id, ctx.caller.sub, req.attachmentIds);
+      if ("problem" in claimed) return conflictResult("ATTACHMENT", claimed.problem);
+      attachments = claimed.rows;
+    }
     const people = await getMembers(req.mentions);
     const mentioned = await mentionable(thread.meta, ctx.caller.sub, req.mentions, people);
     const important = req.important && thread.access.staff && thread.meta.scope?.type === "announcements";
-    const sent = await sendMessage(ctx.caller.member, thread.meta.id, {
-      clientMsgId: req.clientMsgId,
-      body: req.body,
-      mentions: mentioned.map((m) => m.sub),
-      important,
-    });
+    let sent: Awaited<ReturnType<typeof sendMessage>>;
+    try {
+      sent = await sendMessage(ctx.caller.member, thread.meta.id, {
+        clientMsgId: req.clientMsgId,
+        body: req.body,
+        mentions: mentioned.map((m) => m.sub),
+        important,
+        attachments,
+      });
+    } catch (err) {
+      if (err instanceof AttachmentGoneError) return conflictResult("ATTACHMENT", PROBLEM_TEXT.missing);
+      throw err;
+    }
     if (sent.duplicate || !sent.message) return ok(PortalAck.parse({ status: "ok", duplicate: true }));
     await noteMentions(thread.meta, sent.message.seq, mentioned).catch((err) =>
       console.warn("portal: mention markers failed", err),
     );
     await enqueue({ type: "message", convId: thread.meta.id, messageId: sent.message.id, seq: sent.message.seq });
     const self = new Map([[ctx.caller.sub, ctx.caller.member.email]]);
-    return ok(presentMessage(sent.message, ctx.caller.member, thread.meta, self), 201);
+    const links = await readLinks(sent.message.attachments);
+    return ok(presentMessage(sent.message, ctx.caller.member, thread.meta, self, links), 201);
+  },
+
+  "POST /v1/conversations/{id}/attachments": async (ctx) => {
+    const thread = await open(ctx);
+    if ("refused" in thread) return thread.refused;
+    if (!thread.access.post) return denied("STAFF_ONLY", "Only staff post here.");
+    const req = ctx.body(AttachmentStartRequest);
+    if (!req) return badRequest(TOO_LARGE);
+    const row = newAttachment(thread.meta.id, newPortalId("att"), ctx.caller.sub, req, new Date().toISOString());
+    await getDocClient().send(
+      new PutCommand({ TableName: table(), Item: { ...convAttachmentKey(thread.meta.id, row.id), ...row } }),
+    );
+    // Type, length and the pending tag are all signed: the upload must send them exactly.
+    const uploadUrl = await getSignedUrl(
+      getS3(),
+      new PutObjectCommand({
+        Bucket: bucket(),
+        Key: row.key,
+        ContentType: row.type,
+        ContentLength: row.size,
+        Tagging: PENDING_TAG,
+      }),
+      {
+        expiresIn: UPLOAD_LINK_SECONDS,
+        unhoistableHeaders: new Set(["x-amz-tagging"]),
+        signableHeaders: new Set(["content-type", "content-length"]),
+      },
+    );
+    const headers = { "Content-Type": row.type, "x-amz-tagging": PENDING_TAG };
+    return ok(AttachmentStartResponse.parse({ id: row.id, kind: row.kind, uploadUrl, headers }), 201);
   },
 
   "GET /v1/conversations/{id}/people": async (ctx) => {

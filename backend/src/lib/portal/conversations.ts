@@ -48,6 +48,7 @@ import {
   CONV_MSG_SK_PREFIX,
   GSI1,
   backoffDelayMs,
+  convAttachmentKey,
   convClientMsgKey,
   convKey,
   convMemberGsi,
@@ -56,6 +57,7 @@ import {
   deskGsi1Pk,
   getDocClient,
 } from "../db";
+import { type PendingAttachment, type StoredAttachment, messageLine, presentAttachment, readAttachments, toStored } from "./attachments";
 import { slugify, ulid } from "./ids";
 
 const table = (): string => process.env.TABLE_NAME ?? "";
@@ -110,6 +112,7 @@ export interface StoredMessage {
   hidden: boolean;
   mentions: string[];
   important: boolean;
+  attachments: StoredAttachment[];
 }
 
 const num = (v: unknown, d = 0): number => (typeof v === "number" && Number.isFinite(v) ? v : d);
@@ -169,6 +172,7 @@ function parseMessage(item: Record<string, unknown>): StoredMessage | undefined 
       ? (item["mentions"] as unknown[]).filter((v): v is string => typeof v === "string")
       : [],
     important: item["important"] === true,
+    attachments: readAttachments(item["attachments"]),
   };
 }
 
@@ -532,7 +536,14 @@ const SEND_ATTEMPTS = 5;
 export async function sendMessage(
   author: PortalMember,
   convIdValue: string,
-  input: { clientMsgId: string; body: string; mentions?: readonly string[]; important?: boolean },
+  input: {
+    clientMsgId: string;
+    body: string;
+    mentions?: readonly string[];
+    important?: boolean;
+    /** checked by the caller; the send removes their ATT rows */
+    attachments?: readonly PendingAttachment[];
+  },
   now: () => Date = () => new Date(),
 ): Promise<{ message?: StoredMessage; duplicate: boolean }> {
   for (let attempt = 0; attempt < SEND_ATTEMPTS; attempt++) {
@@ -551,8 +562,9 @@ export async function sendMessage(
       hidden: false,
       mentions: [...(input.mentions ?? [])],
       important: input.important === true,
+      attachments: (input.attachments ?? []).map(toStored),
     };
-    const preview = previewOf(input.body);
+    const preview = previewOf(input.body, message.attachments);
     // Desk threads sort by activity, and wait on staff from the first
     // unanswered message until staff reply.
     const deskSk =
@@ -561,8 +573,13 @@ export async function sendMessage(
         : isStaffRole(author.role)
           ? ", GSI1SK = :at REMOVE waitingSince"
           : ", GSI1SK = :at, waitingSince = if_not_exists(waitingSince, :at)";
-    const { mentions, important, ...always } = message;
-    const stored = { ...always, ...(mentions.length ? { mentions } : {}), ...(important ? { important } : {}) };
+    const { mentions, important, attachments, ...always } = message;
+    const stored = {
+      ...always,
+      ...(mentions.length ? { mentions } : {}),
+      ...(important ? { important } : {}),
+      ...(attachments.length ? { attachments } : {}),
+    };
     try {
       await getDocClient().send(
         new TransactWriteCommand({
@@ -590,6 +607,15 @@ export async function sendMessage(
                 ExpressionAttributeValues: { ":next": message.seq, ":cur": meta.seq, ":at": at, ":preview": preview },
               },
             },
+            // An upload goes out once: its row must still be there, and still the sender's.
+            ...(input.attachments ?? []).map((a) => ({
+              Delete: {
+                TableName: table(),
+                Key: convAttachmentKey(meta.id, a.id),
+                ConditionExpression: "authorSub = :me",
+                ExpressionAttributeValues: { ":me": author.sub },
+              },
+            })),
           ],
         }),
       );
@@ -597,6 +623,7 @@ export async function sendMessage(
       const reasons = (err as { CancellationReasons?: { Code?: string }[] }).CancellationReasons ?? [];
       if ((err as { name?: string }).name !== "TransactionCanceledException") throw err;
       if (reasons[0]?.Code === "ConditionalCheckFailed") return { duplicate: true };
+      if (reasons.slice(3).some((r) => r.Code === "ConditionalCheckFailed")) throw new AttachmentGoneError();
       if (reasons[2]?.Code === "ConditionalCheckFailed" || reasons.some((r) => r.Code === "TransactionConflict")) {
         await new Promise((resolve) => setTimeout(resolve, backoffDelayMs(attempt)));
         continue;
@@ -672,6 +699,7 @@ export function presentMessage(
   viewer: PortalMember,
   meta: ConvMeta,
   emails?: ReadonlyMap<string, string>,
+  links?: ReadonlyMap<string, string>,
 ): PortalMessage {
   const staffViewer = isStaffRole(viewer.role);
   const staffAuthor = isStaffRole(message.authorRole);
@@ -690,11 +718,25 @@ export function presentMessage(
     hidden: message.hidden,
     mentions: message.hidden && !staffViewer ? [] : message.mentions,
     important: message.important,
+    attachments: message.hidden && !staffViewer ? [] : message.attachments.map((a) => presentAttachment(a, links?.get(a.id))),
   };
 }
 
+/** The attachments a viewer gets links for: none on a message hidden from them. */
+export const visibleAttachments = (message: StoredMessage, viewer: PortalMember): StoredAttachment[] =>
+  message.hidden && !isStaffRole(viewer.role) ? [] : message.attachments;
+
+/** A send named an upload that another send already used, or that is not the sender's. */
+export class AttachmentGoneError extends Error {
+  constructor() {
+    super("attachment already sent or not yours");
+    this.name = "AttachmentGoneError";
+  }
+}
+
 /** The inbox line under a thread's name. */
-export const previewOf = (body: string): string => body.replace(/\s+/g, " ").slice(0, 140);
+export const previewOf = (body: string, attachments: readonly StoredAttachment[] = []): string =>
+  messageLine(body, attachments).slice(0, 140);
 
 /** What the inbox shows for a thread whose newest message is hidden. */
 export const HIDDEN_PREVIEW = "Hidden by staff";
@@ -731,7 +773,7 @@ export async function setHidden(convIdValue: string, messageId: string, hidden: 
           Key: convKey(convIdValue),
           UpdateExpression: "SET lastPreview = :preview",
           ConditionExpression: "seq = :seq",
-          ExpressionAttributeValues: { ":preview": hidden ? HIDDEN_PREVIEW : previewOf(message.body), ":seq": message.seq },
+          ExpressionAttributeValues: { ":preview": hidden ? HIDDEN_PREVIEW : previewOf(message.body, message.attachments), ":seq": message.seq },
         }),
       );
     } catch (err) {
