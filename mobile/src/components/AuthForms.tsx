@@ -22,9 +22,11 @@ import {
 } from "@/auth/cognito";
 import { useAuthStore } from "@/auth/store";
 import { GoldButton } from "@/components/GoldButton";
+import { PasswordInput, PasswordRequirements, RequirementRow } from "@/components/PasswordField";
 import { PrivacyLink } from "@/components/PrivacyLink";
 import { Sheet } from "@/components/Sheet";
 import { goBack } from "@/lib/navigation";
+import { passwordIssues } from "@/lib/passwordStrength";
 import { track } from "@/telemetry";
 import { tokens } from "@/theme/tokens";
 import { useTheme } from "@/theme/useTheme";
@@ -41,29 +43,11 @@ const TITLES: Record<Mode, string> = {
   resetConfirm: "Check your email",
 };
 
-/** Map Cognito failures to friendly copy; unknowns get a generic line. */
-/** Mirrors the pool's password policy (foundation-stack.ts) — keep in sync. */
+/** Mirrors the pool's password policy (foundation-stack.ts and lib/passwordStrength.ts). */
 const PASSWORD_RULES_MESSAGE =
   "Passwords need 8+ characters with an uppercase letter, a lowercase letter, and a number.";
 
-/** Client-side mirror of the Cognito password policy: [] means acceptable. */
-function passwordIssues(pw: string): string[] {
-  const issues: string[] = [];
-  if (pw.length < 8) issues.push("8+ characters");
-  if (!/[A-Z]/.test(pw)) issues.push("an uppercase letter");
-  if (!/[a-z]/.test(pw)) issues.push("a lowercase letter");
-  if (!/[0-9]/.test(pw)) issues.push("a number");
-  return issues;
-}
-
-/** Live checklist rows on the password step, driven by passwordIssues(). */
-const PASSWORD_CHECKS: { issue: string; label: string }[] = [
-  { issue: "8+ characters", label: "8+ characters" },
-  { issue: "an uppercase letter", label: "An uppercase letter" },
-  { issue: "a lowercase letter", label: "A lowercase letter" },
-  { issue: "a number", label: "A number" },
-];
-
+/** Map Cognito failures to friendly copy; unknowns get a generic line. */
 function friendlyError(error: unknown): string {
   const code = cognitoErrorCode(error);
   const message = error instanceof Error ? error.message : "";
@@ -247,55 +231,6 @@ function OptionRow({
   );
 }
 
-/** Live password requirements checklist (sign-up step 2 and reset-confirm). */
-function PasswordChecklist({
-  issues,
-  passwordsMatch,
-}: {
-  issues: string[];
-  passwordsMatch: boolean;
-}) {
-  const t = useTheme();
-  return (
-    <View style={styles.checkList}>
-      {PASSWORD_CHECKS.map(({ issue, label }) => {
-        const met = !issues.includes(issue);
-        return (
-          <View
-            key={issue}
-            style={styles.checkRow}
-            accessible
-            accessibilityLabel={`${label}, ${met ? "done" : "not yet"}`}
-          >
-            <Ionicons
-              name={met ? "checkmark-circle" : "ellipse-outline"}
-              size={18}
-              color={met ? t.accent : t.subtext}
-            />
-            <Text style={[styles.checkLabel, { color: met ? t.text : t.subtext }]}>
-              {label}
-            </Text>
-          </View>
-        );
-      })}
-      <View
-        style={styles.checkRow}
-        accessible
-        accessibilityLabel={`Passwords match, ${passwordsMatch ? "done" : "not yet"}`}
-      >
-        <Ionicons
-          name={passwordsMatch ? "checkmark-circle" : "ellipse-outline"}
-          size={18}
-          color={passwordsMatch ? t.accent : t.subtext}
-        />
-        <Text style={[styles.checkLabel, { color: passwordsMatch ? t.text : t.subtext }]}>
-          Passwords match
-        </Text>
-      </View>
-    </View>
-  );
-}
-
 /**
  * Auth forms (design §3.3, full-screen): sign-in,
  * staged sign-up (name/email → password → birthday), confirm-code, and the
@@ -316,11 +251,6 @@ export function AuthForms() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  // Focus lives on the wrapper row so the ring wraps the field AND the eye
-  // toggle (the browser's native ring on web only wrapped the inner input).
-  const [passwordFocused, setPasswordFocused] = useState(false);
-  const [confirmFocused, setConfirmFocused] = useState(false);
   const [dobMonth, setDobMonth] = useState<number | null>(null);
   const [dobDay, setDobDay] = useState<number | null>(null);
   const [dobYear, setDobYear] = useState<number | null>(null);
@@ -340,9 +270,6 @@ export function AuthForms() {
     setEmail("");
     setPassword("");
     setConfirmPassword("");
-    setShowPassword(false);
-    setPasswordFocused(false);
-    setConfirmFocused(false);
     setDobMonth(null);
     setDobDay(null);
     setDobYear(null);
@@ -595,9 +522,6 @@ export function AuthForms() {
   function openResetRequest() {
     setPassword("");
     setConfirmPassword("");
-    setShowPassword(false);
-    setPasswordFocused(false);
-    setConfirmFocused(false);
     setCode("");
     switchMode("resetRequest");
   }
@@ -606,7 +530,6 @@ export function AuthForms() {
   function leaveResetFlow() {
     setPassword("");
     setConfirmPassword("");
-    setShowPassword(false);
     setCode("");
     switchMode("signIn");
   }
@@ -645,7 +568,6 @@ export function AuthForms() {
       await confirmPasswordReset(email, code, password);
       setPassword("");
       setConfirmPassword("");
-      setShowPassword(false);
       setCode("");
       setInfo("Password updated. Sign in with your new password.");
       switchModeKeepInfo("signIn");
@@ -768,64 +690,28 @@ export function AuthForms() {
 
           {signUpStep === 2 ? (
             <>
-              <View
-                style={[
-                  styles.passwordRow,
-                  { borderColor: passwordFocused ? t.accent : t.line, backgroundColor: t.inset },
-                ]}
-              >
-                <TextInput
-                  style={[styles.passwordInput, { color: t.text }]}
-                  placeholder="Password"
-                  accessibilityLabel="Password"
-                  placeholderTextColor={t.subtext}
-                  value={password}
-                  onChangeText={setPassword}
-                  onFocus={() => setPasswordFocused(true)}
-                  onBlur={() => setPasswordFocused(false)}
-                  secureTextEntry={!showPassword}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  textContentType="newPassword"
-                  editable={!busy}
-                />
-                <Pressable
-                  onPress={() => setShowPassword((v) => !v)}
-                  accessibilityRole="button"
-                  accessibilityLabel={showPassword ? "Hide password" : "Show password"}
-                  disabled={busy}
-                  hitSlop={8}
-                >
-                  <Ionicons
-                    name={showPassword ? "eye-off" : "eye"}
-                    size={20}
-                    color={t.subtext}
-                  />
-                </Pressable>
+              <PasswordInput
+                placeholder="Password"
+                accessibilityLabel="Password"
+                value={password}
+                onChangeText={setPassword}
+                textContentType="newPassword"
+                autoComplete="new-password"
+                disabled={busy}
+              />
+              <PasswordRequirements password={password} />
+              <PasswordInput
+                placeholder="Confirm password"
+                accessibilityLabel="Confirm password"
+                value={confirmPassword}
+                onChangeText={setConfirmPassword}
+                textContentType="newPassword"
+                autoComplete="new-password"
+                disabled={busy}
+              />
+              <View style={styles.matchRow}>
+                <RequirementRow label="Passwords match" met={passwordsMatch} />
               </View>
-              <View
-                style={[
-                  styles.passwordRow,
-                  { borderColor: confirmFocused ? t.accent : t.line, backgroundColor: t.inset },
-                ]}
-              >
-                <TextInput
-                  style={[styles.passwordInput, { color: t.text }]}
-                  placeholder="Confirm password"
-                  accessibilityLabel="Confirm password"
-                  placeholderTextColor={t.subtext}
-                  value={confirmPassword}
-                  onChangeText={setConfirmPassword}
-                  onFocus={() => setConfirmFocused(true)}
-                  onBlur={() => setConfirmFocused(false)}
-                  secureTextEntry={!showPassword}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  textContentType="newPassword"
-                  editable={!busy}
-                />
-              </View>
-              <PasswordChecklist issues={pwIssues} passwordsMatch={passwordsMatch} />
               {error ? <Text style={[styles.error, { color: t.danger }]}>{error}</Text> : null}
               <GoldButton
                 label="Continue"
@@ -923,16 +809,15 @@ export function AuthForms() {
             textContentType="emailAddress"
             editable={!busy}
           />
-          <TextInput
-            style={inputStyle}
+          <PasswordInput
+            style={styles.signInPassword}
             placeholder="Password"
             accessibilityLabel="Password"
-            placeholderTextColor={t.subtext}
             value={password}
             onChangeText={setPassword}
-            secureTextEntry
             textContentType="password"
-            editable={!busy}
+            autoComplete="current-password"
+            disabled={busy}
           />
           <Pressable
             onPress={openResetRequest}
@@ -1035,64 +920,28 @@ export function AuthForms() {
             maxLength={6}
             editable={!busy}
           />
-          <View
-            style={[
-              styles.passwordRow,
-              { borderColor: passwordFocused ? t.accent : t.line, backgroundColor: t.inset },
-            ]}
-          >
-            <TextInput
-              style={[styles.passwordInput, { color: t.text }]}
-              placeholder="New password"
-              accessibilityLabel="New password"
-              placeholderTextColor={t.subtext}
-              value={password}
-              onChangeText={setPassword}
-              onFocus={() => setPasswordFocused(true)}
-              onBlur={() => setPasswordFocused(false)}
-              secureTextEntry={!showPassword}
-              autoCapitalize="none"
-              autoCorrect={false}
-              textContentType="newPassword"
-              editable={!busy}
-            />
-            <Pressable
-              onPress={() => setShowPassword((v) => !v)}
-              accessibilityRole="button"
-              accessibilityLabel={showPassword ? "Hide password" : "Show password"}
-              disabled={busy}
-              hitSlop={8}
-            >
-              <Ionicons
-                name={showPassword ? "eye-off" : "eye"}
-                size={20}
-                color={t.subtext}
-              />
-            </Pressable>
+          <PasswordInput
+            placeholder="New password"
+            accessibilityLabel="New password"
+            value={password}
+            onChangeText={setPassword}
+            textContentType="newPassword"
+            autoComplete="new-password"
+            disabled={busy}
+          />
+          <PasswordRequirements password={password} />
+          <PasswordInput
+            placeholder="Confirm new password"
+            accessibilityLabel="Confirm new password"
+            value={confirmPassword}
+            onChangeText={setConfirmPassword}
+            textContentType="newPassword"
+            autoComplete="new-password"
+            disabled={busy}
+          />
+          <View style={styles.matchRow}>
+            <RequirementRow label="Passwords match" met={passwordsMatch} />
           </View>
-          <View
-            style={[
-              styles.passwordRow,
-              { borderColor: confirmFocused ? t.accent : t.line, backgroundColor: t.inset },
-            ]}
-          >
-            <TextInput
-              style={[styles.passwordInput, { color: t.text }]}
-              placeholder="Confirm new password"
-              accessibilityLabel="Confirm new password"
-              placeholderTextColor={t.subtext}
-              value={confirmPassword}
-              onChangeText={setConfirmPassword}
-              onFocus={() => setConfirmFocused(true)}
-              onBlur={() => setConfirmFocused(false)}
-              secureTextEntry={!showPassword}
-              autoCapitalize="none"
-              autoCorrect={false}
-              textContentType="newPassword"
-              editable={!busy}
-            />
-          </View>
-          <PasswordChecklist issues={pwIssues} passwordsMatch={passwordsMatch} />
           {error ? <Text style={[styles.error, { color: t.danger }]}>{error}</Text> : null}
           <GoldButton
             label="Reset Password"
@@ -1184,37 +1033,11 @@ const styles = StyleSheet.create({
     fontFamily: tokens.font.bold,
     fontSize: 14,
   },
-  passwordRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderWidth: 1,
-    borderRadius: 9,
-    paddingRight: 12,
-    marginBottom: tokens.spacing.sm,
-  },
-  passwordInput: {
-    flex: 1,
-    minWidth: 0,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    fontFamily: tokens.font.regular,
-    fontSize: 15,
-    // The wrapper row carries the focus ring; without this the web build adds
-    // the browser's own outline around just the input, stopping at the eye.
-    outlineWidth: 0,
-  },
-  checkList: {
+  signInPassword: {
     marginBottom: tokens.spacing.md,
-    gap: 6,
   },
-  checkRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  checkLabel: {
-    fontFamily: tokens.font.regular,
-    fontSize: 13,
+  matchRow: {
+    marginBottom: tokens.spacing.md,
   },
   dobRow: {
     flexDirection: "row",
