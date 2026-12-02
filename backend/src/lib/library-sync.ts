@@ -45,6 +45,12 @@ export const LIBRARY_SYNC_ATTRIBUTES = [
   "contentTypes",
   "categories",
   "sponsor",
+  "schools",
+  "sports",
+  "brands",
+  "setting",
+  "moods",
+  "safety",
   "tags",
   "assetType",
   "seriesId",
@@ -129,6 +135,21 @@ const strings = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((s): s is string => typeof s === "string" && s.trim().length > 0) : [];
 
 const record = (v: unknown): Item => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Item) : {});
+
+const flag = (v: unknown): boolean | null => (typeof v === "boolean" ? v : null);
+
+/** Brand names from the row's `brands` records. */
+const brandNames = (v: unknown): string[] =>
+  Array.isArray(v) ? v.map((b) => str(record(b)["name"])).filter((n): n is string => n !== null) : [];
+
+/** A list field, falling back to the single primary value on rows tagged before the lists existed. */
+const listOr = (list: unknown, primary: string | null): string[] => {
+  const values = strings(list);
+  return values.length > 0 ? values : primary ? [primary] : [];
+};
+
+/** Sport labels that are not a sport never appear in the `sports` list. */
+const NOT_A_SPORT = new Set(["none-visible", "multi-sport"]);
 
 /** Any parseable timestamp → canonical ISO UTC, else null. */
 export function isoOrNull(value: unknown): string | null {
@@ -275,6 +296,17 @@ export function libraryItemFor(row: Item, ctx: LibraryContext): DashboardLibrary
     content_types: strings(row["contentTypes"]),
     categories: strings(row["categories"]),
     sponsor: str(row["sponsor"]),
+    schools: listOr(row["schools"], str(row["school"])),
+    sports: listOr(row["sports"], str(row["sport"])).filter((s) => !NOT_A_SPORT.has(s)),
+    brands: brandNames(row["brands"]),
+    setting: str(row["setting"]),
+    moods: strings(row["moods"]),
+    safety: {
+      profanity: flag(record(row["safety"])["profanity"]),
+      third_party_logos: flag(record(row["safety"])["thirdPartyLogos"]),
+      copyrighted_music: flag(record(row["safety"])["copyrightedMusic"]),
+      minors: flag(record(row["safety"])["minors"]),
+    },
     tags: strings(row["tags"]),
     asset_type: libraryAssetType(row),
     series_id: seriesId,

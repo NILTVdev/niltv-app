@@ -96,6 +96,8 @@ export type SourceKind = z.infer<typeof SourceKind>;
  * Sport vocabulary. Seeded from the content taxonomy sheet
  * plus the roster's sports. `none-visible` is a real label: a clip with no
  * sport on screen (a skit, a vlog) and must not be confused with "unknown".
+ * `multi-sport` is retired: it stays parseable for older rows, but no pass
+ * produces it any more. A clip with several sports lists each one in `sports`.
  */
 export const Sport = z.enum([
   "baseball", "basketball", "cheer-dance", "cross-country", "esports", "fencing", "field-hockey", "football",
@@ -111,6 +113,31 @@ export const ContentType = z.enum([
   "media-day", "grwm-fitcheck", "recovery", "micd-up", "bts", "other",
 ]);
 export type ContentType = z.infer<typeof ContentType>;
+
+/** Sports a clip can be tagged with: the vocabulary without the two labels that are not a sport. */
+export const TAGGABLE_SPORTS = Sport.options.filter((s) => s !== "multi-sport" && s !== "none-visible") as Exclude<
+  Sport,
+  "multi-sport" | "none-visible"
+>[];
+
+/** Timeless Category vocabulary: the site and app category rails. A clip has zero or more. */
+export const TimelessCategory = z.enum([
+  "Music", "Romance", "Competitions", "Comedy", "Food", "Style", "Home", "Games", "Storytelling",
+  "Transformations", "Relationships", "BTS", "Community",
+]);
+export type TimelessCategory = z.infer<typeof TimelessCategory>;
+
+/** Where a clip was filmed. One per clip. */
+export const ContentSetting = z.enum(["game", "practice", "training-room", "campus", "home", "studio", "travel", "event", "other"]);
+export type ContentSetting = z.infer<typeof ContentSetting>;
+
+/** How a clip feels. One or two per clip. */
+export const ContentMood = z.enum(["inspiring", "funny", "hype", "emotional", "informative", "chill"]);
+export type ContentMood = z.infer<typeof ContentMood>;
+
+/** Who set a tag. Order of authority: staff, then rule (known facts and clear rules), then claude. */
+export const TagSource = z.enum(["rule", "claude", "staff"]);
+export type TagSource = z.infer<typeof TagSource>;
 
 /** Per-surface quality state. `ready` means every rule for that surface passes. */
 export const QcState = z.enum(["ready", "needs-tagging", "needs-rights", "needs-review"]);

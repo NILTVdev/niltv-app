@@ -2,7 +2,9 @@ import { z } from "zod";
 import {
   AssetType,
   ChannelKind,
+  ContentMood,
   ContentProvider,
+  ContentSetting,
   ContentType,
   EventStatus,
   Id,
@@ -18,6 +20,8 @@ import {
   SourceKind,
   Sport,
   Surface,
+  TagSource,
+  TimelessCategory,
   TranscodeStatus,
 } from "./primitives";
 
@@ -176,6 +180,87 @@ export const ContentRights = z.object({
 });
 export type ContentRights = z.infer<typeof ContentRights>;
 
+/* ── AI tagging at ingest (content foundation) ───────────────────────────── */
+
+/**
+ * Partner safety flags. `true` holds the clip off the partner feed and puts it
+ * in the review queue; `null` means nobody has looked yet.
+ */
+export const ContentSafety = z.object({
+  profanity: z.boolean().nullable(),
+  thirdPartyLogos: z.boolean().nullable(),
+  copyrightedMusic: z.boolean().nullable(),
+  minors: z.boolean().nullable(),
+});
+export type ContentSafety = z.infer<typeof ContentSafety>;
+
+/** A brand seen or named in a clip. `sponsored` is a paid placement, not just a logo on screen. */
+export const ContentBrand = z.object({
+  name: z.string().min(1),
+  sponsored: z.boolean(),
+});
+export type ContentBrand = z.infer<typeof ContentBrand>;
+
+/** Where one tag on a row came from and how sure the source was (0 to 1; a staff edit is 1). */
+export const TagProvenance = z.object({
+  source: TagSource,
+  confidence: z.number().min(0).max(1),
+});
+export type TagProvenance = z.infer<typeof TagProvenance>;
+
+/**
+ * A value Claude proposed that is not on a controlled list. Stored for staff
+ * to approve and never applied to the row's tags.
+ */
+export const AiSuggestion = z.object({
+  field: z.enum(["school", "sport", "contentType", "category", "setting"]),
+  value: z.string().min(1),
+});
+export type AiSuggestion = z.infer<typeof AiSuggestion>;
+
+/**
+ * Claude's verdict for one clip, stored on the row as returned (after
+ * validation) so the enrichment pass can merge it again on any later run
+ * without paying for a second call. Values are already inside the
+ * vocabularies; suggestions carry anything that was not.
+ */
+export const AiTagVerdict = z.object({
+  /** a school the clip is about when no known fact gives one; display form */
+  primarySchool: z.string().nullable(),
+  /** other schools the caption names or the frames show */
+  otherSchools: z.array(z.string()),
+  /** the sport the clip is about, or null for a vlog, skit or meal */
+  primarySport: Sport.nullable(),
+  /** every other sport that appears */
+  otherSports: z.array(Sport),
+  contentType: ContentType,
+  otherContentTypes: z.array(ContentType),
+  categories: z.array(TimelessCategory),
+  brands: z.array(ContentBrand),
+  setting: ContentSetting,
+  moods: z.array(ContentMood),
+  summary: z.string(),
+  keywords: z.array(z.string()),
+  safety: z.object({
+    profanity: z.boolean(),
+    thirdPartyLogos: z.boolean(),
+    copyrightedMusic: z.boolean(),
+    minors: z.boolean(),
+  }),
+  confidence: z.object({
+    school: z.number().min(0).max(1),
+    sport: z.number().min(0).max(1),
+    contentType: z.number().min(0).max(1),
+    categories: z.number().min(0).max(1),
+    brands: z.number().min(0).max(1),
+    setting: z.number().min(0).max(1),
+    moods: z.number().min(0).max(1),
+    safety: z.number().min(0).max(1),
+  }),
+  suggestions: z.array(AiSuggestion),
+});
+export type AiTagVerdict = z.infer<typeof AiTagVerdict>;
+
 /** The same asset on another platform. */
 export const PlatformId = z.object({
   platform: z.string(),
@@ -262,6 +347,28 @@ export const Content = z.object({
   sponsor: z.string().optional(),
   season: z.number().int().positive().optional(),
   episode: z.number().int().positive().optional(),
+  /* ── AI tagging at ingest: lists hold every value, the single fields above hold the primary ── */
+  /** primary school first (the poster's school), then every other school named or shown */
+  schools: z.array(z.string()).optional(),
+  /** primary sport first when the clip is about one, then every other sport that appears */
+  sports: z.array(Sport).optional(),
+  /** the credited athlete's own sport, from the profile; not a claim about what the clip shows */
+  athleteSport: Sport.optional(),
+  /** Timeless Categories (site and app rails) */
+  categories: z.array(TimelessCategory).optional().catch(undefined),
+  brands: z.array(ContentBrand).optional(),
+  setting: ContentSetting.optional(),
+  moods: z.array(ContentMood).optional(),
+  safety: ContentSafety.optional(),
+  /** per-tag provenance, keyed by field name (school, sports, contentType, safety, ...) */
+  tagSources: z.record(TagProvenance).optional(),
+  /** when Claude last tagged the row, and the hash of the caption it saw */
+  aiTaggedAt: IsoDate.optional(),
+  aiCaptionHash: z.string().optional(),
+  /** Claude's stored verdict; a malformed one reads as absent rather than failing the row */
+  aiVerdict: AiTagVerdict.optional().catch(undefined),
+  /** off-list values Claude proposed, for staff to approve */
+  aiSuggestions: z.array(AiSuggestion).optional().catch(undefined),
   /** handles seen in the caption or as author that matched no profile — the review queue */
   unresolvedHandles: z.array(z.string()).optional(),
   qc: ContentQc.optional(),

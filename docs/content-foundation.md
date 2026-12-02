@@ -34,13 +34,90 @@ the operator's view of the enrichment pass.
 | school | credited athlete's school, else the campus channel's school (`ACCOUNT_SCHOOLS`) | deterministic |
 | sport | the sport on screen: a sport hashtag (0.8), else caption words (0.5), else the credited athlete's roster sport as a weak hint (0.4) | scored |
 | athlete credit | a real profile takes the credit only when it has a name, a school and a sport; otherwise the channel keeps it and the person is still recorded in featuredAthleteIds with an `athlete profile incomplete` queue reason | deterministic |
-| contentType, contentTypes | hashtag and caption signals per type (0.9 / 0.6) | scored; below 0.9 the Claude classifier may be asked |
+| contentType, contentTypes | hashtag and caption signals per type (0.9 / 0.6) | scored; below 0.9 Claude's verdict wins when the row has one |
+| schools, sports, athleteSport, categories, brands, setting, moods, safety | the Claude tagging pass, merged under the rules below | per tag, in `tagSources` |
 | rights.status, rights.music | defaults by origin (`source.kind`), set by rule in `rightsDefaults()` in `enrich.ts` | recomputed unless a person set the field (`rights.<field>` in overrides) |
 | rights.logoCleared | set by rule from the row's school and the block list `POLICY#schools.blockedSchools`; see `enrich.ts` | recomputed unless a person set it |
 | qc | per-surface verdict with reasons | recomputed on every write |
 
 Availability windows and the series delay are not enforced; an asset is
 available once ingested.
+
+## The Claude tagging pass
+
+Every new clip gets one Claude call during the hourly ingest
+(`src/lib/ai-tagging.ts`, `src/lib/enrich-llm.ts`). Claude sees the
+caption, the handles, who posted it with their school and sport, the
+channel, and the poster image. It returns every tag from the fixed lists in
+one structured reply, with a confidence per tag. The model id lives in one
+constant, `MODEL` in `enrich-llm.ts`.
+
+- **Stored, then merged.** The reply is validated and stored on the row as
+  `aiVerdict`, with `aiTaggedAt` and `aiCaptionHash`. `applyEnrichment`
+  merges it on every run, so a re-run never pays twice.
+- **Order of authority per tag:** a staff edit (`overrides`), then known
+  facts (the credited athlete's school and sport, the campus channel's
+  school), then clear rules (a sport hashtag, a content type hashtag at
+  0.9), then Claude. `tagSources` records `{source, confidence}` per tag,
+  with `source` one of `rule`, `claude` or `staff`.
+- **Single fields stay.** `school`, `sport` and `contentType` hold the
+  primary values; the lists hold everything.
+- **School:** primary is the poster's school (campus channel, or the
+  credited athlete's school). Claude only names a primary when there is no
+  fact. Other schools are added when the caption names them or the poster
+  shows them. A school that is not a campus school or a profile's school is
+  a suggestion, not a tag.
+- **Sport:** primary only when the clip is about that sport; otherwise
+  `none-visible`. Every other sport that appears goes in `sports`.
+  `multi-sport` is retired. The credited athlete's own sport is kept in
+  `athleteSport` and never claims the clip shows it.
+- **Suggestions:** a sport, content type, Timeless Category, setting or
+  school that is not on a list lands in `aiSuggestions` for staff and is
+  never applied.
+- **When a clip is sent:** once when new; again only when its caption hash
+  changes. Never-tagged clips posted on or after the stage's start date
+  (`AI_TAG_SINCE`, context `niltv:aiTagSince:{stage}`, default 2026-12-01)
+  are picked up by the hourly run. Older clips are the backfill's job.
+- **Cost control:** batches of four clips, the vocabulary as a cached
+  system prompt, at most `AI_TAG_MAX_PER_RUN` (24) clips per run, and no new
+  batch with under 150 s left on the Lambda clock. Leftovers carry no
+  `aiTaggedAt` and are picked up next run.
+- **Never fails ingest.** A missing key, an API error or a refusal is
+  logged (`ai-tagging: ...`) and the run carries on. A refused clip is
+  stamped as tried so it is not paid for every hour.
+- **Frames:** the poster is the only frame for now. The Lambda cannot
+  decode video, so more frames need an extraction step outside it.
+
+### Review rules
+
+Added to `qc.reasons` (the queue):
+
+- `low confidence school|sport|content type`: a primary tag under 0.6 on a
+  row Claude has tagged. Rows the pass has not reached keep today's queue.
+- `content type other`
+- `new value suggested`: Claude proposed an off-list value.
+- `safety flag: profanity|third-party logos|copyrighted music|minors on
+  screen`: added by the eligibility rule, so the clip also stays off the
+  partner feed. QC marks it `needs-review` for partners, not
+  `needs-rights`. A person clears it by setting `safety` (recorded as the
+  `safety` override).
+
+### Operator notes: the Anthropic key
+
+The ingest function reads `ANTHROPIC_API_KEY_PARAM`, by default
+`/niltv/{stage}/anthropic-api-key` (context
+`niltv:anthropicKeyParam:{stage}` overrides it), with decryption, and has
+`ssm:GetParameter` on it. Until the parameter exists every run logs
+`ai-tagging: skipped for N clip(s): key parameter ... unreadable` and tags
+nothing. Storing the key turns the pass on at the next run; no deploy is
+needed once the stack has the variable.
+
+```
+aws ssm put-parameter --name /niltv/dev/anthropic-api-key --type SecureString --value "<Anthropic API key>"
+```
+
+A run that tagged clips logs
+`ai-tagging: <n> tagged, <r> refused, <f> failed, <d> left for next run, <w> rows written; tokens in=... out=... cacheRead=...`.
 
 ## The queue
 
@@ -74,6 +151,12 @@ does not. Rows missing from the snapshot (tombstones) are marked removed there.
   `/niltv/prod/dashboard-api-key`. Override with context
   `niltv:librarySyncKeyParam:{stage}`; the stack grants `ssm:GetParameter` on
   whichever name it uses.
+- Tags: each item carries `schools`, `sports`, `brands` (names), `setting`,
+  `moods` and `safety` (`profanity`, `third_party_logos`,
+  `copyrighted_music`, `minors`; null when unchecked) next to the single
+  `sport` and `school`, and `categories` holds the Timeless Categories.
+  Rows tagged before the lists existed send their single value as a
+  one-item list.
 - Body: plain JSON, never compressed, since the dashboard does not
   decompress. The log line carries `bytes=` so the payload can be checked
   against the proxy's request size limit.
@@ -128,11 +211,24 @@ npx tsx scripts/readiness-report.ts --stage dev
 Dry run first. The report carries the accuracy of the automatic sport and
 content-type verdicts against the taxonomy sheet before the sheet's
 labels are applied as overrides; that number is what future clips can be
-trusted to. Add `--llm` with `ANTHROPIC_API_KEY` in the environment to ask
-Claude about the clips the rules were not sure of. Prod needs `--confirm-prod`.
+trusted to. Prod needs `--confirm-prod`.
+
+The Claude tagging pass for clips the hourly run did not reach:
+
+```
+npx tsx scripts/backfill-standard.ts --stage dev --ai --since 2026-10-01            # dry run: counts and estimated tokens
+npx tsx scripts/backfill-standard.ts --stage dev --ai --since 2026-10-01 --apply    # tags and writes; needs ANTHROPIC_API_KEY
+```
+
+`--ai` takes rows with no `aiTaggedAt` (add `--ai-retag` for all rows);
+`--since YYYY-MM-DD` limits the scan to rows posted on or after that day.
+The dry run prints the row count and an estimate of input and output
+tokens and dollars. Posters are fetched from the stage's CloudFront domain
+in `cdk.json`.
 
 ## Vocabularies
 
-`Sport` and `ContentType` in `types/src/primitives.ts` are the controlled
-lists, seeded from the taxonomy sheet. Adding a value is a types change plus
+`Sport`, `ContentType`, `TimelessCategory`, `ContentSetting` and
+`ContentMood` in `types/src/primitives.ts` are the controlled lists; `Sport`
+and `ContentType` were seeded from the taxonomy sheet. Adding a value is a types change plus
 a rule in `enrich.ts`; nothing else needs to know.
