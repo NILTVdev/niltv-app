@@ -98,6 +98,8 @@ export function Thread({
         : "Every NIL TV staff member can read this thread."
       : undefined;
 
+  /** Staff see who they post as in the empty box. */
+  const staffSigns = !staff ? undefined : conv.kind === "desk" && conv.desk ? DESK_LABELS[conv.desk] : "NIL TV Team";
   let hint: string | undefined;
   if (staff && conv.kind === "channel") hint = `Posts as NIL TV Team to ${plural(conv.memberCount, "member")}.`;
   if (staff && conv.kind === "group") hint = "Posts as NIL TV Team.";
@@ -188,7 +190,7 @@ export function Thread({
       <Composer
         key={convId}
         convId={convId}
-        placeholder={canPost ? "Write a message" : "Only staff post here"}
+        placeholder={!canPost ? "Only staff post here" : staffSigns ? `Message as ${staffSigns}` : "Write a message"}
         hint={hint}
         lockedNote={canPost ? undefined : `Only staff post in ${conv.title}.`}
         mentions={channelish}

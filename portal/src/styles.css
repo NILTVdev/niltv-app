@@ -842,3 +842,45 @@ main > .policy { margin-top: 20px; }
   .tray .att { flex-basis: 100%; }
   .msg-atts { max-width: 100%; }
 }
+
+/* Attach and Photo as icons beside the box: phones only. */
+.composer .att-inline { display: none; }
+@media (max-width: 640px) {
+  .fmtbar { display: none; }
+  .composer .att-inline { display: flex; flex: none; align-self: flex-end; }
+  .composer .att-inline button {
+    all: unset; cursor: pointer; display: grid; place-items: center; width: 36px; height: var(--tap); border-radius: 8px; color: var(--dim);
+  }
+  .composer .att-inline button:active { background: var(--surface-hi); }
+  .composer .att-inline button:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+  .composer .att-inline svg { width: 20px; height: 20px; }
+}
+
+/* Phone and tablet thread: the conversation runs edge to edge between the top
+   bar (65) and the tab bar (61), with a one-line header, so most of the
+   screen is messages. */
+@media (max-width: 860px) {
+  main:has(> .chat.show-convo) { padding: 0 0 calc(61px + env(safe-area-inset-bottom, 0px)); gap: 0; }
+  .chat.show-convo {
+    border: 0; border-radius: 0;
+    height: calc(100vh - 126px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    height: calc(100dvh - 126px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+  .convo-head { padding: 6px 8px 6px 6px; gap: 6px; flex-wrap: nowrap; }
+  .convo-head .back { width: 40px; height: 40px; background: transparent; }
+  .convo-head .ttl { flex: 1 1 auto; }
+  .convo-head h2 { font-size: 19px; display: block; white-space: nowrap; text-overflow: ellipsis; }
+  .convo-head p { display: none; }
+  .convo-head .row { flex: none; gap: 4px; flex-wrap: nowrap; }
+  .convo-head .btn.sm { min-height: 32px; padding: 4px 10px; font-size: 12px; }
+  .msgs { padding: 12px; gap: 12px; }
+  .msg { gap: 8px; }
+  .msg > .av { width: 30px; height: 30px; font-size: 11px; }
+  .msg .md.body-text, .msg p { font-size: 15px; line-height: 1.45; }
+  .msg-atts .photos img { max-height: 260px; }
+  .composer { padding: 8px 8px 8px 4px; gap: 4px; }
+  .composer form { gap: 4px; }
+  .composer textarea { font-size: 16px; padding: 9px 11px; }
+  .composer .btn[type=submit] { padding-inline: 16px; }
+  .composer .note { padding-left: 8px; }
+}

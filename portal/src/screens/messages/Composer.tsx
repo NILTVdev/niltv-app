@@ -109,6 +109,14 @@ export function Composer({
   const locked = lockedNote !== undefined;
   const ready = attachmentsReady(files);
   const canSend = !locked && !tooLong && (body.length > 0 || files.length > 0) && ready;
+  /** The only line under the box: why the box is locked, or what is holding Send. */
+  const warning = locked
+    ? lockedNote
+    : tooLong
+      ? `Too long by ${body.length - MAX_BODY} characters.`
+      : files.length && !ready
+        ? "Send waits for uploads to finish."
+        : "";
 
   const trigger = mentions && !locked ? mentionAt(text, caret) : null;
   const listOpen = trigger !== null && trigger.start !== dismissed && focused;
@@ -438,6 +446,16 @@ export function Composer({
           submit();
         }}
       >
+        {locked ? null : (
+          <span className="att-inline">
+            <button type="button" aria-label="Attach a file" onClick={() => fileInput.current?.click()}>
+              <Icon name="attach" />
+            </button>
+            <button type="button" aria-label="Add a photo" onClick={() => photoInput.current?.click()}>
+              <Icon name="photo" />
+            </button>
+          </span>
+        )}
         <label htmlFor="composer-input" className="sr-only">
           Message
         </label>
@@ -486,17 +504,15 @@ export function Composer({
           </span>
         </Check>
       ) : null}
-      <span id="composer-hint" className="note">
-        {locked ? (
-          lockedNote
-        ) : (
-          <>
-            {tooLong ? `Too long by ${body.length - MAX_BODY} characters. ` : ""}
-            {hint ? `${hint} ` : ""}
-            {files.length && !ready ? "Send waits for uploads to finish. " : ""}
-            {mentions ? "Type @ to mention someone. " : ""}Markdown works. Enter sends, Shift+Enter adds a line.
-          </>
-        )}
+      {warning ? (
+        <span className="note" role="status">
+          {warning}
+        </span>
+      ) : null}
+      <span id="composer-hint" className="sr-only">
+        {[hint, mentions ? "Type @ to mention someone." : "", "Markdown works. Enter sends, Shift+Enter adds a line."]
+          .filter(Boolean)
+          .join(" ")}
       </span>
     </div>
   );
