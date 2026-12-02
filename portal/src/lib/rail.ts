@@ -1,13 +1,13 @@
-/** The desktop sidebar choice: the slim rail (default) or kept open. Per browser; never required. */
+/** The desktop sidebar choice: kept open (default) or the slim rail. Per browser; never required. */
 export type RailPref = "rail" | "open";
 
 const KEY = "niltv-portal:sidebar";
 
 export function readRailPref(): RailPref {
   try {
-    return window.localStorage.getItem(KEY) === "open" ? "open" : "rail";
+    return window.localStorage.getItem(KEY) === "rail" ? "rail" : "open";
   } catch {
-    return "rail";
+    return "open";
   }
 }
 

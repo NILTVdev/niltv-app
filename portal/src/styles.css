@@ -153,23 +153,24 @@ button { font: inherit; }
   height: 100vh; overflow-y: auto; overflow-x: hidden;
 }
 .side .lab { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The rail. Closed and hovered-open share one layout: same paddings, logo
+   size, profile box and group heading heights, so opening only widens the
+   panel and fades the words in. Nothing jumps or reflows. Icons stay centred
+   in the 76px column either way. */
+.shell.rail .side { padding-inline: 10px; }
+.shell.rail .side .mark { padding-inline: 2px; }
+.shell.rail .side .mark .logo { height: auto; width: 52px; }
+.shell.rail .side .me { padding: 8px 8px 8px 11px; background: transparent; }
+.shell.rail .side .me :is(.t, .s), .shell.rail .side .policy { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shell.rail .side :is(.nav, .navfoot) :is(a, button) { padding-inline: 19px; position: relative; }
+.shell.rail .side .badge { position: absolute; top: 3px; left: 32px; min-width: 14px; padding: 0 4px; font-size: 9px; line-height: 15px; }
+.shell.rail .side :is(.mark .sub, .me > div:last-child, .lab, .nav .grp, .policy) { opacity: 0; }
+.shell.rail .side:not(:hover):not(:has(:focus-visible)) .policy { pointer-events: none; }
 .shell.rail .side:is(:hover, :has(:focus-visible)) { width: 240px; box-shadow: 10px 0 30px rgba(0, 0, 0, 0.35); }
-/* The rail, closed: icons only, centred in 76px. */
-.shell.rail .side:not(:hover):not(:has(:focus-visible)) { padding-inline: 10px; }
-.shell.rail .side:not(:hover):not(:has(:focus-visible)) :is(.mark .sub, .me > div:last-child, .lab, .policy) { display: none; }
-.shell.rail .side:not(:hover):not(:has(:focus-visible)) .mark { padding-inline: 2px; }
-.shell.rail .side:not(:hover):not(:has(:focus-visible)) .mark .logo { height: auto; width: 52px; }
-.shell.rail .side:not(:hover):not(:has(:focus-visible)) .me { background: transparent; padding: 6px 0 6px 11px; }
-.shell.rail .side:not(:hover):not(:has(:focus-visible)) .nav .grp { visibility: hidden; padding: 0; height: 10px; }
-.shell.rail .side:not(:hover):not(:has(:focus-visible)) :is(.nav, .navfoot) :is(a, button), .shell.rail .side:not(:hover):not(:has(:focus-visible)) .railbtn { padding-inline: 19px; position: relative; }
-.shell.rail .side:not(:hover):not(:has(:focus-visible)) .badge { position: absolute; top: 3px; left: 32px; min-width: 14px; padding: 0 4px; font-size: 9px; line-height: 15px; }
-.railbtn {
-  all: unset; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 7px 10px; min-height: 37px; margin-top: auto;
-  border-radius: 8px; color: var(--faint); font-size: 13px; box-sizing: border-box;
-}
-.navfoot + .railbtn { margin-top: 0; }
-.railbtn:hover { background: var(--surface); color: var(--text); }
-.railbtn svg { flex: none; }
+.shell.rail .side:is(:hover, :has(:focus-visible)) .me { background: var(--surface); }
+.shell.rail .side:is(:hover, :has(:focus-visible)) :is(.mark .sub, .me > div:last-child, .lab, .nav .grp, .policy) { opacity: 1; }
+/* The collapse / keep-open button is the last item of the last menu list. */
+.railbtn svg { opacity: 0.85; }
 /* The logo lockup: the logo image, then PORTAL as a label. Never typed. */
 .mark { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 8px 8px 4px; }
 .mark .logo { display: block; height: 44px; width: auto; }
@@ -626,9 +627,14 @@ main > .policy { margin-top: 20px; }
 .toast.bad { border-color: rgba(239, 97, 112, 0.5); }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* The rail opens after a short pause, so passing the mouse over it does not flash it open. */
-  .shell.rail .side { transition: width 0.16s ease, box-shadow 0.16s ease; }
+  /* The rail opens after a short pause, so passing the mouse over it does not
+     flash it open. The width eases out; the words fade in once the panel is
+     mostly open, and fade out at once when it closes, so they never clip. */
+  .shell.rail .side { transition: width 0.24s cubic-bezier(0.22, 0.61, 0.36, 1), box-shadow 0.24s ease; }
   .shell.rail .side:hover { transition-delay: 0.12s; }
+  .shell.rail .side .me { transition: background 0.2s ease; }
+  .shell.rail .side :is(.mark .sub, .me > div:last-child, .lab, .nav .grp, .policy) { transition: opacity 0.1s ease; }
+  .shell.rail .side:is(:hover, :has(:focus-visible)) :is(.mark .sub, .me > div:last-child, .lab, .nav .grp, .policy) { transition: opacity 0.18s ease 0.2s; }
   .btn, .chip, .tabs button, .nav :is(a, button), .thread, .opt, .cell { transition: background 0.15s, color 0.15s, border-color 0.15s; }
 }
 

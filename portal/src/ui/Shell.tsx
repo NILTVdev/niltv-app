@@ -2,10 +2,10 @@
  * The frame around every screen: sidebar on desktop; on phones a top bar,
  * a bottom tab bar and a More sheet for the rest of the menu.
  *
- * The desktop sidebar is a slim icon rail by default. Hovering it, or moving
- * keyboard focus into it, opens it over the page without moving anything.
- * The button at its foot keeps it open (or slim again); the choice is kept
- * in this browser.
+ * The desktop sidebar is open by default. The last item in its menu collapses
+ * it to a slim icon rail (or opens it again); the choice is kept in this
+ * browser. Hovering the rail, or moving keyboard focus into it, opens it over
+ * the page without moving anything.
  */
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { isStaffRole } from "@niltv/types";
@@ -118,6 +118,20 @@ export function Shell({ screen, children }: { screen: Screen; children: ReactNod
     </Link>
   );
 
+  // Sits as the last item of the last menu list, styled like the links above it.
+  const railBtn = (
+    <button
+      type="button"
+      className="railbtn"
+      aria-pressed={pinned}
+      title={pinned ? "Collapse the menu" : "Keep the menu open"}
+      onClick={togglePinned}
+    >
+      <Icon name={pinned ? "collapse" : "expand"} />
+      <span className="lab">{pinned ? "Collapse menu" : "Keep menu open"}</span>
+    </button>
+  );
+
   const role = member.role;
   const sub =
     role === "athlete"
@@ -162,22 +176,14 @@ export function Shell({ screen, children }: { screen: Screen; children: ReactNod
                 {g.items.map(navLink)}
               </div>
             ))}
+            {nav.footer.length ? null : railBtn}
           </nav>
           {nav.footer.length ? (
             <nav className="navfoot" aria-label="More">
               {nav.footer.map(navLink)}
+              {railBtn}
             </nav>
           ) : null}
-          <button
-            type="button"
-            className="railbtn"
-            aria-pressed={pinned}
-            title={pinned ? "Collapse the menu" : "Keep the menu open"}
-            onClick={togglePinned}
-          >
-            <Icon name={pinned ? "collapse" : "expand"} />
-            <span className="lab">{pinned ? "Collapse menu" : "Keep menu open"}</span>
-          </button>
           <PolicyLinks />
         </aside>
         </div>
