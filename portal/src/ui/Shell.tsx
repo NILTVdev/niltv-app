@@ -1,6 +1,11 @@
 /**
  * The frame around every screen: sidebar on desktop; on phones a top bar,
  * a bottom tab bar and a More sheet for the rest of the menu.
+ *
+ * The desktop sidebar is a slim icon rail by default. Hovering it, or moving
+ * keyboard focus into it, opens it over the page without moving anything.
+ * The button at its foot keeps it open (or slim again); the choice is kept
+ * in this browser.
  */
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { isStaffRole } from "@niltv/types";
@@ -15,6 +20,7 @@ import { Mark } from "./Brand";
 import { Icon, type IconName } from "./Icon";
 import { Link } from "./Link";
 import { useMe } from "./me";
+import { readRailPref, saveRailPref } from "../lib/rail";
 
 const ICON: Record<Screen, IconName> = {
   home: "home",
@@ -43,6 +49,12 @@ export function Shell({ screen, children }: { screen: Screen; children: ReactNod
   const nav = navFor(member.role);
   const extra = moreItems(member.role);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [pinned, setPinned] = useState(() => readRailPref() === "open");
+  const togglePinned = () =>
+    setPinned((open) => {
+      saveRailPref(open ? "rail" : "open");
+      return !open;
+    });
   const sheetRef = useRef<HTMLDivElement>(null);
   const moreBtnRef = useRef<HTMLButtonElement>(null);
   const mainRef = useRef<HTMLElement>(null);
@@ -132,8 +144,9 @@ export function Shell({ screen, children }: { screen: Screen; children: ReactNod
           <Avatar name={member.name} role={role} />
         </Link>
       </div>
-      <div className="shell">
-        <aside className="side">
+      <div className={`shell${pinned ? "" : " rail"}`}>
+        <div className="side-slot">
+        <aside className="side" aria-label="Portal menu">
           <Mark />
           <div className="me">
             <Avatar name={member.name} role={role} />
@@ -155,8 +168,19 @@ export function Shell({ screen, children }: { screen: Screen; children: ReactNod
               {nav.footer.map(navLink)}
             </nav>
           ) : null}
+          <button
+            type="button"
+            className="railbtn"
+            aria-pressed={pinned}
+            title={pinned ? "Collapse the menu" : "Keep the menu open"}
+            onClick={togglePinned}
+          >
+            <Icon name={pinned ? "collapse" : "expand"} />
+            <span className="lab">{pinned ? "Collapse menu" : "Keep menu open"}</span>
+          </button>
           <PolicyLinks />
         </aside>
+        </div>
         <main id="main" ref={mainRef} tabIndex={-1}>
           {children}
         </main>

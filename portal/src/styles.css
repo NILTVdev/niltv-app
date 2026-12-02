@@ -67,7 +67,7 @@
 /* The white main area. Everything outside <main> keeps the tokens above. */
 body:has(.shell) { background: #ffffff; }
 @media (min-width: 861px) {
-  .shell { background: linear-gradient(to right, var(--black) 240px, #ffffff 240px); }
+  .shell { background: linear-gradient(to right, var(--black) var(--rail-w), #ffffff var(--rail-w)); }
 }
 main {
   --bg: #ffffff;
@@ -143,11 +143,33 @@ button { font: inherit; }
 }
 
 /* ── Shell ──────────────────────────────────────────────────────────────── */
-.shell { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100vh; }
+.shell { --rail-w: 240px; display: grid; grid-template-columns: var(--rail-w) minmax(0, 1fr); min-height: 100vh; }
+.shell.rail { --rail-w: 76px; }
+/* The slot holds the grid column; the sidebar sits in it and, as a rail, opens over the page. */
+.side-slot { position: sticky; top: 0; height: 100vh; z-index: 40; }
 .side {
   background: var(--side); border-right: 1px solid var(--border); padding: 12px 14px;
-  display: flex; flex-direction: column; gap: 10px; position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 10px; position: absolute; inset: 0 auto 0 0; width: var(--rail-w); box-sizing: border-box;
+  height: 100vh; overflow-y: auto; overflow-x: hidden;
 }
+.side .lab { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shell.rail .side:is(:hover, :has(:focus-visible)) { width: 240px; box-shadow: 10px 0 30px rgba(0, 0, 0, 0.35); }
+/* The rail, closed: icons only, centred in 76px. */
+.shell.rail .side:not(:hover):not(:has(:focus-visible)) { padding-inline: 10px; }
+.shell.rail .side:not(:hover):not(:has(:focus-visible)) :is(.mark .sub, .me > div:last-child, .lab, .policy) { display: none; }
+.shell.rail .side:not(:hover):not(:has(:focus-visible)) .mark { padding-inline: 2px; }
+.shell.rail .side:not(:hover):not(:has(:focus-visible)) .mark .logo { height: auto; width: 52px; }
+.shell.rail .side:not(:hover):not(:has(:focus-visible)) .me { background: transparent; padding: 6px 0 6px 11px; }
+.shell.rail .side:not(:hover):not(:has(:focus-visible)) .nav .grp { visibility: hidden; padding: 0; height: 10px; }
+.shell.rail .side:not(:hover):not(:has(:focus-visible)) :is(.nav, .navfoot) :is(a, button), .shell.rail .side:not(:hover):not(:has(:focus-visible)) .railbtn { padding-inline: 19px; position: relative; }
+.shell.rail .side:not(:hover):not(:has(:focus-visible)) .badge { position: absolute; top: 3px; left: 32px; min-width: 14px; padding: 0 4px; font-size: 9px; line-height: 15px; }
+.railbtn {
+  all: unset; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 7px 10px; min-height: 37px; margin-top: auto;
+  border-radius: 8px; color: var(--faint); font-size: 13px; box-sizing: border-box;
+}
+.navfoot + .railbtn { margin-top: 0; }
+.railbtn:hover { background: var(--surface); color: var(--text); }
+.railbtn svg { flex: none; }
 /* The logo lockup: the logo image, then PORTAL as a label. Never typed. */
 .mark { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 8px 8px 4px; }
 .mark .logo { display: block; height: 44px; width: auto; }
@@ -439,7 +461,7 @@ div.mini { cursor: default; }
 
 /* ── Messages ───────────────────────────────────────────────────────────── */
 .chat {
-  display: grid; grid-template-columns: 280px minmax(0, 1fr); height: min(720px, calc(100vh - 220px)); min-height: 460px;
+  display: grid; grid-template-columns: 320px minmax(0, 1fr); height: min(720px, calc(100vh - 220px)); min-height: 460px;
   border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--surface);
 }
 .threads { border-right: 1px solid var(--border); overflow-y: auto; padding: 10px 8px; display: flex; flex-direction: column; gap: 2px; background: var(--side); }
@@ -452,8 +474,11 @@ div.mini { cursor: default; }
 .thread .sub { display: block; font-size: 11px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .thread .txt { flex: 1; min-width: 0; }
 .thread .muteicon { color: var(--faint); font-size: 11px; }
-.hash { flex: none; width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; background: var(--surface-hi); color: var(--faint); font-weight: 700; font-size: 14px; }
-.hash.desk { color: var(--gold-ink); background: var(--gold-tint); }
+.threads-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 8px 10px 6px; }
+.threads-head h1 { font: 900 30px/1 var(--display); text-transform: uppercase; margin: 0; }
+.grp-actions { display: flex; gap: 6px; padding: 2px 8px 8px; }
+.grp-actions .btn { flex: 1; }
+.convo-panel { grid-row: 1 / -1; overflow-y: auto; padding: 16px; min-height: 0; }
 .thread .av { width: 28px; height: 28px; font-size: 11px; }
 .thread .at { flex: none; color: var(--link); font-weight: 800; font-size: 13px; line-height: 1; }
 .dot { flex: none; min-width: 22px; padding: 0 7px; font-size: 10px; letter-spacing: 0.04em; text-align: center; font-variant-numeric: tabular-nums; }
@@ -601,6 +626,9 @@ main > .policy { margin-top: 20px; }
 .toast.bad { border-color: rgba(239, 97, 112, 0.5); }
 
 @media (prefers-reduced-motion: no-preference) {
+  /* The rail opens after a short pause, so passing the mouse over it does not flash it open. */
+  .shell.rail .side { transition: width 0.16s ease, box-shadow 0.16s ease; }
+  .shell.rail .side:hover { transition-delay: 0.12s; }
   .btn, .chip, .tabs button, .nav :is(a, button), .thread, .opt, .cell { transition: background 0.15s, color 0.15s, border-color 0.15s; }
 }
 
@@ -616,11 +644,12 @@ main > .policy { margin-top: 20px; }
 
 /* Desktop: Messages fits the window, so the page itself does not scroll beside the panes. */
 @media (min-width: 861px) {
-  main:has(> .chat) { padding-bottom: 6px; }
+  main:has(> .chat) { max-width: none; padding: 12px 12px 6px; gap: 0; }
+  .chat { height: calc(100vh - 18px); height: calc(100dvh - 18px); }
 }
 
 @media (max-width: 1100px) {
-  .chat { grid-template-columns: 240px minmax(0, 1fr); }
+  .chat { grid-template-columns: 280px minmax(0, 1fr); }
 }
 
 @media (max-width: 860px) {
@@ -654,16 +683,16 @@ main > .policy { margin-top: 20px; }
     box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6); max-height: calc(100vh - 160px); overflow-y: auto;
   }
   .toasts { bottom: calc(86px + env(safe-area-inset-bottom, 0px)); }
-  .chat { grid-template-columns: 1fr; height: calc(100vh - 250px); height: calc(100dvh - 250px); min-height: 430px; }
+  .side-slot { display: none; }
+  .chat { grid-template-columns: 1fr; min-height: 0; }
   .convo-info { max-height: min(24vh, 200px); }
   .chat .convo { display: none; }
   .chat.show-convo .threads { display: none; }
   .chat.show-convo .convo { display: grid; }
   /* An open thread fills the screen between the bars, so the composer is in view with no scrolling.
      156 is the top bar (65), main's top padding (18), the tab bar (61) and a 12px gap. */
-  main:has(> .chat.show-convo) { padding-bottom: calc(73px + env(safe-area-inset-bottom, 0px)); }
-  main:has(> .chat.show-convo) > :is(.head, .row) { display: none; }
-  .chat.show-convo {
+  main:has(> .chat) { padding-bottom: calc(73px + env(safe-area-inset-bottom, 0px)); }
+  .chat {
     min-height: 0;
     height: calc(100vh - 156px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
     height: calc(100dvh - 156px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));

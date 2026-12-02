@@ -111,10 +111,7 @@ export function Thread({
           <Icon name="back" size={20} />
         </Link>
         <div className="ttl">
-          <h2 title={conv.title}>
-            {channelish ? "#" : ""}
-            {conv.title}
-          </h2>
+          <h2 title={conv.title}>{conv.title}</h2>
           <p>{deskAccess ?? conv.about}</p>
         </div>
         <div className="row">
