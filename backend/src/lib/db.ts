@@ -502,3 +502,27 @@ export const portalRequestKey = (id: string): TableKey => ({ PK: `PREQ#${id}`, S
 
 /** GSI1 partition of every page change request; GSI1SK is `{createdAt}#{id}`. */
 export const PORTAL_REQUESTS_GSI1PK = "PREQS#ALL";
+
+/* ── Portal Instagram connect (src/lib/portal/instagram.ts) ──────────────── */
+
+/**
+ * USER#{sub} / IGLINK — one athlete's Instagram connection: the shared
+ * accounts, status, last read summary and the token, encrypted with the
+ * portal Instagram KMS key. In the USER# partition, so DELETE /v1/me
+ * removes it with the account.
+ */
+export const instagramLinkKey = (sub: string): TableKey => ({ PK: `USER#${sub}`, SK: "IGLINK" });
+
+/** GSI1 partition listing every Instagram connection; GSI1SK is the sub. */
+export const INSTAGRAM_LINKS_GSI1PK = "IGLINKS#ALL";
+
+/** USER#{sub} / IGSTATE — the one-time state for a login in progress (10 minutes). */
+export const instagramStateKey = (sub: string): TableKey => ({ PK: `USER#${sub}`, SK: "IGSTATE" });
+
+/** USER#{sub} / IGPULL#{yyyy-mm-dd} — one day's read summary (counts only), kept 30 days. */
+export const INSTAGRAM_PULL_SK_PREFIX = "IGPULL#";
+
+export const instagramPullKey = (sub: string, day: string): TableKey => ({
+  PK: `USER#${sub}`,
+  SK: `${INSTAGRAM_PULL_SK_PREFIX}${day}`,
+});

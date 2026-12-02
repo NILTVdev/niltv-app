@@ -5,6 +5,9 @@
  * Notifications: one cadence per topic (Right away, Daily summary, Off),
  * and while web push is on, message previews plus this device and the
  * list of devices that get notifications.
+ *
+ * Athletes also get Instagram connect here once Settings lets them in
+ * (screens/account/Instagram.tsx).
  */
 import {
   DESK_LABELS,
@@ -31,6 +34,7 @@ import { Check, ErrorNote, Loading, PageHead, PolicyLinks, Switch } from "../ui/
 import { useMe } from "../ui/me";
 import { useToast } from "../ui/Toast";
 import { usePush } from "../ui/usePush";
+import { InstagramPanel } from "./account/Instagram";
 
 const NOTIFY_KEYS = [...NotifyTopicEnum.options, "previews"] as const satisfies readonly (keyof NotifyPrefs)[];
 
@@ -259,6 +263,7 @@ export function Account() {
           </button>
         </div>
       </form>
+      {member.role === "athlete" ? <InstagramPanel /> : null}
       <PolicyLinks />
     </>
   );

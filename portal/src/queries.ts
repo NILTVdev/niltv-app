@@ -26,6 +26,8 @@ export const qk = {
   requests: ["requests"] as const,
   myPosts: ["my-posts"] as const,
   settings: ["settings"] as const,
+  instagram: ["instagram"] as const,
+  instagramConnections: ["instagram-connections"] as const,
 };
 
 export const INBOX_POLL_MS = 20_000;

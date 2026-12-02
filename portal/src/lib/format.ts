@@ -152,6 +152,8 @@ export const PERMISSION_LABELS: Record<PortalPermission, string> = {
   manageRequests: "Work the page change request queue",
   viewPayouts: "Open the Payouts screen",
   athleteTools: "My posts, Payments and Refer friends",
+  connectInstagram: "Connect their own Instagram account",
+  viewInstagram: "See Instagram connections and daily reads",
 };
 
 export type Tone = "ok" | "warn" | "bad" | "info" | "neutral";
