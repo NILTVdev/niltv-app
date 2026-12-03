@@ -308,8 +308,12 @@ export type LikeAckResponse = z.infer<typeof LikeAckResponse>;
 /* ── Misc writes ───────────────────────────────────────────────────────────────── */
 
 export const NewsletterRequest = z.object({
-  /** normalized in the contract so SUB#{email} keys are canonical (design §6.7) */
-  email: z.string().trim().toLowerCase().email(),
+  /**
+   * Ignored by the server: the subscribed address is the signed-in account's
+   * verified email (POST /v1/newsletter requires a Cognito ID token). Kept
+   * optional so older clients that still send it are not rejected.
+   */
+  email: z.string().trim().toLowerCase().email().optional(),
   phone: z.string().trim().max(40).optional(),
   source: NewsletterSource,
 });

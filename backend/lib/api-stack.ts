@@ -169,20 +169,11 @@ export class ApiStack extends Stack {
       for (const fn of [contentListFn, contentDetailFn, profileFn, homeFn, eventDetailFn, eventsListFn, partnerMeFn]) {
         fn.addEnvironment("PLAYBACK_BASE_URL", `https://${cfDomain}`);
       }
-      // the newsletter confirm link points back at this API's public edge,
-      // and its mark is composed from the same CDN as the Cognito mail
-      // (foundation stack, emailLogoBase).
-      newsletterFn.addEnvironment("PUBLIC_API_ORIGIN", `https://${cfDomain}`);
-      newsletterFn.addEnvironment("EMAIL_LOGO_BASE", `https://${cfDomain}`);
     }
-    // double opt-in: confirm emails go out from the DKIM-verified niltv.com
-    // identity; the confirm handler bounces visitors back to the site once
-    // the token is consumed.
+    // The confirm handler still answers links mailed before signup required
+    // an account, and bounces visitors back to the site.
     const siteOrigin = stage === "prod" ? "https://niltv.com" : "https://dev.dkdfgvugisb3v.amplifyapp.com";
-    for (const fn of [newsletterFn, newsletterConfirmFn]) {
-      fn.addEnvironment("SITE_ORIGIN", siteOrigin);
-      fn.addEnvironment("FROM_EMAIL", "no-reply@niltv.com");
-    }
+    newsletterConfirmFn.addEnvironment("SITE_ORIGIN", siteOrigin);
 
     // ── Least-privilege table access per function ──────────────────────────
     // Public composed reads: Query/Get/BatchGet on the table + GSI1 (rails,
@@ -388,28 +379,17 @@ export class ApiStack extends Stack {
       }),
     );
 
-    // newsletter: subscriber upsert + confirm token — SUB#* and NLTOKEN#* only
-    // (design §6.7 + double opt-in).
+    // newsletter: subscriber upsert, plus retiring a stale confirm token left
+    // by the old double opt-in flow. SUB#* and NLTOKEN#* only (design §6.7).
+    // No SES grant: signup requires an account, the address is already
+    // verified by Cognito, and the handler sends no mail.
     newsletterFn.addToRolePolicy(
       new iam.PolicyStatement({
-        actions: ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"],
+        actions: ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem"],
         resources: [table.tableArn],
         conditions: {
           "ForAllValues:StringLike": { "dynamodb:LeadingKeys": ["SUB#*", "NLTOKEN#*"] },
         },
-      }),
-    );
-    newsletterFn.addToRolePolicy(
-      new iam.PolicyStatement({
-        actions: ["ses:SendEmail", "ses:SendRawEmail"],
-        // SESv2 authorises against BOTH the sending identity and the
-        // configuration set named on the request (foundation-stack
-        // "niltv-transactional"). Without the second ARN every confirm
-        // email fails with AccessDenied.
-        resources: [
-          `arn:aws:ses:${this.region}:${this.account}:identity/niltv.com`,
-          `arn:aws:ses:${this.region}:${this.account}:configuration-set/niltv-transactional`,
-        ],
       }),
     );
     // newsletter confirm: consume the token, flip the subscriber, retire the token.
@@ -659,11 +639,14 @@ export class ApiStack extends Stack {
       methods: [apigwv2.HttpMethod.POST],
       integration: new HttpLambdaIntegration("TelemetryIntegration", telemetryFn),
     });
-    // Newsletter is likewise public (design §6.7) — origin-verify + WAF gated.
+    // Newsletter signup requires an account: a public form let bots enroll
+    // strangers' addresses, and the confirm emails drew SES complaints. The
+    // handler reads the verified email from the ID token.
     this.httpApi.addRoutes({
       path: "/v1/newsletter",
       methods: [apigwv2.HttpMethod.POST],
       integration: new HttpLambdaIntegration("NewsletterIntegration", newsletterFn),
+      authorizer: this.jwtAuthorizer,
     });
     // The emailed confirm link (double opt-in). GET so a mail client can open it.
     this.httpApi.addRoutes({

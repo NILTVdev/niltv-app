@@ -1,8 +1,11 @@
 /**
  * Newsletter signup — "The Playbook" (spec §5.6): free email/SMS capture,
  * modal-presented, reached from five tagged entry points (topbar, home band,
- * profile row, post-vote, recap — the `source` route param). POSTs to the
- * public /v1/newsletter endpoint; DynamoDB is the system of record (§6.7).
+ * profile row, post-vote, recap — the `source` route param). Subscribing
+ * needs a NIL TV account: POST /v1/newsletter takes the address from the
+ * signed-in ID token (a public form let bots enroll strangers), so a guest
+ * is sent through the auth sheet first and the signup resumes after it.
+ * DynamoDB is the system of record (§6.7).
  * No intro reel on this screen (closing the modal would unmount it after the
  * player was released and blank the app), so the page is the title, the
  * copy, the benefits and the form. Keyboard-safe, one mechanism
@@ -16,7 +19,7 @@
 import { NewsletterSource } from "@niltv/types";
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams } from "expo-router";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -30,6 +33,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useNewsletterSignup } from "@/api/hooks";
+import { requireAuth, useAuthStore } from "@/auth/store";
 import { GoldButton } from "@/components/GoldButton";
 import { PrivacyLink } from "@/components/PrivacyLink";
 import { goBack } from "@/lib/navigation";
@@ -52,26 +56,20 @@ export default function NewsletterScreen() {
   useScreenView("newsletter", { source });
 
   const signup = useNewsletterSignup();
-  const [email, setEmail] = useState("");
+  const signedIn = useAuthStore((s) => s.status === "signedIn");
+  const accountEmail = useAuthStore((s) => s.email);
   const [phone, setPhone] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const phoneRef = useRef<TextInput>(null);
 
   function submit() {
     setError(null);
-    if (!email.trim().includes("@")) {
-      setError("Enter a valid email address.");
-      return;
-    }
-    signup.mutate(
-      {
-        email: email.trim().toLowerCase(),
-        ...(phone.trim() ? { phone: phone.trim() } : {}),
-        source,
-      },
-      {
-        onError: () => setError("Can't reach NILTV right now. Please try again."),
-      },
+    const trimmedPhone = phone.trim();
+    // Guests go through the auth sheet; the signup runs once they are in.
+    requireAuth(() =>
+      signup.mutate(
+        { ...(trimmedPhone ? { phone: trimmedPhone } : {}), source },
+        { onError: () => setError("Can't reach NILTV right now. Please try again.") },
+      ),
     );
   }
 
@@ -119,24 +117,12 @@ export default function NewsletterScreen() {
                 </View>
               ))}
 
+              <Text style={[styles.account, { color: t.subtext }]}>
+                {signedIn && accountEmail
+                  ? `Sending to ${accountEmail}`
+                  : "Sign in or create a free NIL TV account to subscribe."}
+              </Text>
               <TextInput
-                style={[styles.input, { borderColor: t.line, color: t.text, backgroundColor: t.inset }]}
-                placeholder="Email"
-                accessibilityLabel="Email"
-                placeholderTextColor={t.subtext}
-                value={email}
-                onChangeText={setEmail}
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="email-address"
-                textContentType="emailAddress"
-                returnKeyType="next"
-                submitBehavior="submit"
-                onSubmitEditing={() => phoneRef.current?.focus()}
-                editable={!signup.isPending}
-              />
-              <TextInput
-                ref={phoneRef}
                 style={[styles.input, { borderColor: t.line, color: t.text, backgroundColor: t.inset }]}
                 placeholder="Phone (optional, for SMS drops)"
                 accessibilityLabel="Phone number, optional, for SMS drops"
@@ -151,7 +137,7 @@ export default function NewsletterScreen() {
               />
               {error ? <Text style={[styles.error, { color: t.danger }]}>{error}</Text> : null}
               <GoldButton
-                label="Sign Me Up"
+                label={signedIn ? "Sign Me Up" : "Sign In to Subscribe"}
                 onPress={submit}
                 busy={signup.isPending}
                 style={styles.submit}
@@ -214,6 +200,12 @@ const styles = StyleSheet.create({
     fontFamily: tokens.font.semibold,
     fontSize: 14,
     lineHeight: 20,
+  },
+  account: {
+    fontFamily: tokens.font.semibold,
+    fontSize: 14,
+    lineHeight: 20,
+    marginTop: tokens.spacing.md,
   },
   input: {
     borderWidth: 1,
