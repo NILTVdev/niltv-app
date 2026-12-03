@@ -24,6 +24,10 @@ import {
   GroupUpsertRequest,
   HelpRequest,
   HideMessageRequest,
+  InstagramCompleteRequest,
+  InstagramConnectionsResponse,
+  InstagramStartResponse,
+  InstagramStatusResponse,
   InboxResponse,
   MemberAddRequest,
   MemberListResponse,
@@ -237,6 +241,14 @@ export const api = {
   /** This browser by endpoint, or a listed device by id. */
   removePush: (input: z.input<typeof PushRemoveRequest>) =>
     requestOk("POST", "/v1/push/remove", bodyOf(PushRemoveRequest, input)),
+
+  /* Instagram connect (athletes; staff see the list) */
+  instagram: () => request("GET", "/v1/instagram", InstagramStatusResponse),
+  startInstagram: () => request("POST", "/v1/instagram/start", InstagramStartResponse),
+  completeInstagram: (input: z.input<typeof InstagramCompleteRequest>) =>
+    request("POST", "/v1/instagram/complete", InstagramStatusResponse, bodyOf(InstagramCompleteRequest, input)),
+  disconnectInstagram: () => requestOk("POST", "/v1/instagram/disconnect"),
+  instagramConnections: () => request("GET", "/v1/instagram/connections", InstagramConnectionsResponse),
 
   /* members and settings */
   members: () => request("GET", "/v1/members", MemberListResponse),

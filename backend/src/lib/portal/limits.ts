@@ -39,6 +39,9 @@ export const ROUTE_LIMITS: Readonly<Record<string, WriteLimit>> = {
   "POST /v1/asks/{id}/action": { bucket: "asks", max: 30, windowMs: MINUTE },
   "POST /v1/asks/{id}/uploads": { bucket: "uploads", max: 30, windowMs: MINUTE },
   "POST /v1/conversations/{id}/attachments": { bucket: "attachments", max: 30, windowMs: MINUTE },
+  // Instagram login: start and finish share one bucket.
+  "POST /v1/instagram/start": { bucket: "instagram", max: 10, windowMs: HOUR },
+  "POST /v1/instagram/complete": { bucket: "instagram", max: 10, windowMs: HOUR },
 };
 
 export const RATE_LIMITED_MESSAGE = "Too many in a row. Wait a minute and try again.";

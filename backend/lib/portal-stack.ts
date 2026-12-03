@@ -10,6 +10,7 @@ import type * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as events from "aws-cdk-lib/aws-events";
 import * as targets from "aws-cdk-lib/aws-events-targets";
 import * as iam from "aws-cdk-lib/aws-iam";
+import * as kms from "aws-cdk-lib/aws-kms";
 import type * as lambda from "aws-cdk-lib/aws-lambda";
 import { SqsEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
 import type { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
@@ -58,6 +59,7 @@ export const PORTAL_LEADING_KEYS = [
   "ASKS#ALL",
   "PREQ#*",
   "PREQS#ALL",
+  "IGLINKS#ALL",
 ];
 
 /**
@@ -102,7 +104,12 @@ export const SWALLOWED_TERMS = [
   "application failed",
   // a member or pending row that does not parse and is skipped
   "unreadable",
+  // one athlete's daily Instagram read, a revoked token, or Meta throttling
+  "instagram pull failed",
 ] as const;
+
+/** Meta's webhook callback for the Instagram connect app (no JWT; signed by Meta). */
+export const INSTAGRAM_WEBHOOK_PATH = "/v1/instagram/webhook";
 
 export class PortalStack extends Stack {
   public readonly httpApi: apigwv2.HttpApi;
@@ -328,6 +335,62 @@ export class PortalStack extends Stack {
         resources: [submissionsBucket.arnForObjects("submissions/*")],
       }),
     );
+    // ── Instagram connect (off until Settings turns it on) ────────────────
+    // Meta app settings per stage. The app id and login configuration id are
+    // Strings; the app secret and webhook verify token are SecureStrings.
+    // With any missing, connect reads as unavailable.
+    const metaParams = {
+      META_APP_ID_PARAM: `/niltv/${stage}/meta-app-id`,
+      META_CONFIG_ID_PARAM: `/niltv/${stage}/meta-login-config-id`,
+      META_APP_SECRET_PARAM: `/niltv/${stage}/meta-app-secret`,
+      META_WEBHOOK_TOKEN_PARAM: `/niltv/${stage}/meta-webhook-verify-token`,
+    };
+    // Athlete tokens: encrypted with this key, context = the member's sub.
+    // Only the instagram function encrypts; only it and the daily read decrypt.
+    const instagramKey = new kms.Key(this, "InstagramTokenKey", {
+      alias: `alias/niltv-${stage}-portal-instagram`,
+      description: "Encrypts athletes' Instagram tokens for the portal",
+      enableKeyRotation: true,
+      removalPolicy: stage === "dev" ? RemovalPolicy.DESTROY : RemovalPolicy.RETAIN,
+    });
+    const instagramFn = portalFn("InstagramFn", "instagram", "instagram.ts", {
+      META_APP_ID_PARAM: metaParams.META_APP_ID_PARAM,
+      META_CONFIG_ID_PARAM: metaParams.META_CONFIG_ID_PARAM,
+      META_APP_SECRET_PARAM: metaParams.META_APP_SECRET_PARAM,
+      INSTAGRAM_KEY_ID: instagramKey.keyArn,
+    });
+    instagramFn.addToRolePolicy(
+      ssmRead(metaParams.META_APP_ID_PARAM, metaParams.META_CONFIG_ID_PARAM, metaParams.META_APP_SECRET_PARAM),
+    );
+    instagramKey.grantEncryptDecrypt(instagramFn);
+    const instagramPullFn = makeFn(this, "InstagramPullFn", {
+      stage,
+      name: "portal-instagram-pull",
+      entry: join(__dirname, "..", "src", "handlers", "portal", "instagram-pull.ts"),
+      timeout: Duration.minutes(10),
+      env: { TABLE_NAME: table.tableName, INSTAGRAM_KEY_ID: instagramKey.keyArn },
+    });
+    instagramPullFn.addToRolePolicy(tablePolicy(PORTAL_LEADING_KEYS));
+    instagramKey.grantDecrypt(instagramPullFn);
+    (instagramPullFn.node.defaultChild as lambda.CfnFunction).reservedConcurrentExecutions = 1;
+    new events.Rule(this, "InstagramPullSchedule", {
+      ruleName: `niltv-${stage}-portal-instagram-pull`,
+      description: "Daily read of connected athletes' Instagram accounts (does nothing while Settings has it off)",
+      schedule: events.Schedule.cron({ minute: "30", hour: "7" }),
+      targets: [new targets.LambdaFunction(instagramPullFn)],
+    });
+    // Meta calls this one without a sign-in; it checks Meta's signature itself.
+    const instagramWebhookFn = makeFn(this, "InstagramWebhookFn", {
+      stage,
+      name: "portal-instagram-webhook",
+      entry: join(__dirname, "..", "src", "handlers", "portal", "instagram-webhook.ts"),
+      env: {
+        META_APP_SECRET_PARAM: metaParams.META_APP_SECRET_PARAM,
+        META_WEBHOOK_TOKEN_PARAM: metaParams.META_WEBHOOK_TOKEN_PARAM,
+      },
+    });
+    instagramWebhookFn.addToRolePolicy(ssmRead(metaParams.META_APP_SECRET_PARAM, metaParams.META_WEBHOOK_TOKEN_PARAM));
+
     const postsFn = portalFn("PostsFn", "posts", "posts.ts", cfDomain ? { PLAYBACK_BASE_URL: `https://${cfDomain}` } : {});
     membersFn.addToRolePolicy(listUsersPolicy);
     membersFn.addToRolePolicy(clearSignupPolicy);
@@ -451,6 +514,11 @@ export class PortalStack extends Stack {
       ["/v1/requests/{id}", [M.PATCH], requestsFn],
       ["/v1/help", [M.POST], requestsFn],
       ["/v1/my-posts", [M.GET], postsFn],
+      ["/v1/instagram", [M.GET], instagramFn],
+      ["/v1/instagram/start", [M.POST], instagramFn],
+      ["/v1/instagram/complete", [M.POST], instagramFn],
+      ["/v1/instagram/disconnect", [M.POST], instagramFn],
+      ["/v1/instagram/connections", [M.GET], instagramFn],
     ];
     const integrations = new Map<NodejsFunction, HttpLambdaIntegration>();
     for (const [path, methods, fn] of routes) {
@@ -461,6 +529,13 @@ export class PortalStack extends Stack {
       }
       this.httpApi.addRoutes({ path, methods, integration });
     }
+    // The only route without the JWT authorizer: Meta signs its calls instead.
+    this.httpApi.addRoutes({
+      path: INSTAGRAM_WEBHOOK_PATH,
+      methods: [M.GET, M.POST],
+      integration: new HttpLambdaIntegration("InstagramWebhookFnIntegration", instagramWebhookFn),
+      authorizer: new apigwv2.HttpNoneAuthorizer(),
+    });
 
     // ── Alarms → the api stack's alerts topic ──────────────────────────────
     // The router turns a thrown route into a 500, so Lambda Errors stays at 0
@@ -495,6 +570,7 @@ export class PortalStack extends Stack {
       ["NotifyFn", "portal-notify", notifyFn],
       ["SummaryFn", "portal-summary", summaryFn],
       ["RosterSyncFn", "portal-roster-sync", rosterSyncFn],
+      ["InstagramPullFn", "portal-instagram-pull", instagramPullFn],
     ] as const) {
       alarm(
         `${fnId}ErrorsAlarm`,
@@ -552,6 +628,8 @@ export class PortalStack extends Stack {
       ["NotifyFn", notifyFn],
       ["SummaryFn", summaryFn],
       ["RosterSyncFn", rosterSyncFn],
+      ["InstagramFn", instagramFn],
+      ["InstagramPullFn", instagramPullFn],
     ];
     for (const [fnId, fn] of allFns) {
       new logs.MetricFilter(this, `${fnId}SwallowedErrors`, {
@@ -599,5 +677,6 @@ export class PortalStack extends Stack {
     new CfnOutput(this, "PortalApiUrl", { value: this.httpApi.apiEndpoint });
     new CfnOutput(this, "AccessLogGroupName", { value: accessLogGroup.logGroupName });
     new CfnOutput(this, "NotifyDlqName", { value: notifyDlq.queueName });
+    new CfnOutput(this, "InstagramWebhookUrl", { value: `${this.httpApi.apiEndpoint}${INSTAGRAM_WEBHOOK_PATH}` });
   }
 }

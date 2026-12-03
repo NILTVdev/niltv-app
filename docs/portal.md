@@ -95,6 +95,7 @@ and try again."
 | Posting action (interest, decide) | 20 a minute |
 | Ask action (claim, submit, review) | 30 a minute |
 | Start an upload | 30 a minute |
+| Instagram login (start and finish together) | 10 an hour |
 
 The write is counted before the route runs, with a conditional update, so
 concurrent writes cannot pass the cap. When the route then answers 400 or
@@ -127,6 +128,9 @@ All in the stage's single table. Keys are built only in `src/lib/db.ts`.
 | Availability | `USER#{sub} / AVAIL` | GSI1 `AVAIL#ALL` |
 | Posting | `POSTING#{id} / META`, `INTEREST#{sub}` | GSI1 `POSTINGS#ALL` |
 | Page change request | `PREQ#{id} / META` | GSI1 `PREQS#ALL` |
+| Instagram connection | `USER#{sub} / IGLINK` | shared accounts, status, last read, the token encrypted with KMS; GSI1 `IGLINKS#ALL` |
+| Instagram login state | `USER#{sub} / IGSTATE` | one-time state for a login in progress, 10 minutes |
+| Instagram daily read | `USER#{sub} / IGPULL#{yyyy-mm-dd}` | counts only, kept 30 days |
 
 Per-person rows live in the `USER#` partition so `DELETE /v1/me` removes them
 with the account. Conversations use the `CONV#` model from the app messaging
@@ -411,6 +415,81 @@ Ask descriptions are GitHub-style Markdown (`portal/src/ui/Markdown.tsx`). Raw H
 never renders. Staff can upload, paste or drop an image: it lands under
 `submissions/ask-images/`, the text stores `portal-image:{id}`, and the API returns
 short-lived links in `images`, so the bucket stays private.
+
+## Instagram connect
+
+Athletes with an Instagram professional account (Creator or Business) can
+connect it in Account, so we read their own stats with their permission
+instead of public Business Discovery data. **Off until Settings turns it
+on.** Settings has three modes: Off, Pilot athletes only (by niltv.com
+sign-in email) and Every athlete. Off also stops the daily read. Disconnect
+works whatever the mode says.
+
+How it works (`lib/portal/instagram.ts`, `handlers/portal/instagram*.ts`):
+
+1. `POST /v1/instagram/start` stores a one-time state (`IGSTATE`, 10
+   minutes) and returns Meta's Facebook Login for Business dialog URL with
+   the login configuration id.
+2. Meta sends the browser back to `{portal}/account?code=&state=`. The
+   Account screen posts both to `POST /v1/instagram/complete` and clears
+   them from the address bar.
+3. The API spends the state (any try deletes it), trades the code for a
+   Business Integration System User token with the app secret, reads
+   `GET /me/assigned_instagram_accounts`, encrypts the token with the
+   `alias/niltv-{stage}-portal-instagram` KMS key (encryption context = the
+   member's sub) and stores the link. A personal account shares nothing and
+   gets a message to switch account type.
+4. `portal-instagram-pull` runs daily at 07:30 UTC, one run at a time. For
+   each connected account it reads followers, the latest 50 posts, and
+   insights on the newest 10. It keeps counts only: posts read, likes
+   visible, videos with a file, `media_audio_type` filled, insights that
+   worked. No captions, comments or files are stored.
+5. A token Meta refuses (code 190 or 102: the athlete removed the app, or
+   moved the account to another portfolio) marks the link `revoked`, stops
+   reading it and logs `instagram pull failed`, which pages once through the
+   swallowed-errors alarm. Throttling stops the run until the next day.
+
+Rules: tokens go to Meta in the Authorization header, never a query string.
+Logs carry Meta's numeric code and type only, never a token, code, secret or
+full Graph URL. Only `portal-instagram` can encrypt; only it and
+`portal-instagram-pull` can decrypt. Disconnect deletes the link and every
+daily read. `DELETE /v1/me` removes them with the account (`USER#` rows).
+
+Staff see every connection and its last read under Settings in Team &
+access (`GET /v1/instagram/connections`, `viewInstagram`).
+
+### Meta setup per stage
+
+Connect reads as unavailable until all of these exist in SSM:
+
+| Parameter | Type | Value |
+|---|---|---|
+| `/niltv/{stage}/meta-app-id` | String | the Meta app id |
+| `/niltv/{stage}/meta-login-config-id` | String | the Facebook Login for Business configuration id |
+| `/niltv/{stage}/meta-app-secret` | SecureString | the Meta app secret |
+| `/niltv/{stage}/meta-webhook-verify-token` | SecureString | any long random string, also typed into the app's webhook settings |
+
+```
+aws ssm put-parameter --name /niltv/dev/meta-app-id --type String --value <app id>
+aws ssm put-parameter --name /niltv/dev/meta-login-config-id --type String --value <config id>
+aws ssm put-parameter --name /niltv/dev/meta-app-secret --type SecureString --value <secret>
+aws ssm put-parameter --name /niltv/dev/meta-webhook-verify-token --type SecureString --value <random>
+```
+
+In the Meta app (owned by the NIL TV business portfolio, use case "Manage
+messaging & content on Instagram"):
+
+- The login configuration uses a system user token with `instagram_basic`
+  and `instagram_manage_insights`.
+- Valid OAuth redirect URI: `https://portal-dev.niltv.com/account` on dev,
+  `https://portal.niltv.com/account` on prod. It must match exactly.
+- Webhook callback URL: the stack's `InstagramWebhookUrl` output, with the
+  verify token above. It is the one portal route without the JWT authorizer.
+  It answers Meta's check and accepts only bodies signed with the app secret.
+  Notifications are logged as counts and field names; nothing is stored yet.
+- During the pilot (Standard Access) only people with a role on the app can
+  connect. Add each pilot athlete as a tester, then add their sign-in email
+  under Pilot athletes in Settings.
 
 ## Availability
 

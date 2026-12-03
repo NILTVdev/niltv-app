@@ -96,6 +96,10 @@ export const PORTAL_PERMISSIONS = {
   viewPayouts: ["admin"],
   /** the athlete Payments, My posts and Refer screens */
   athleteTools: ["athlete"],
+  /** connect your own Instagram account (when the Instagram switch allows it) */
+  connectInstagram: ["athlete"],
+  /** see which athletes connected Instagram and how their daily reads went */
+  viewInstagram: ["staff", "admin"],
 } as const satisfies Record<string, readonly PortalRole[]>;
 
 export type PortalPermission = keyof typeof PORTAL_PERMISSIONS;
@@ -426,6 +430,9 @@ export const MemberUpdateRequest = z.object({
 });
 export type MemberUpdateRequest = z.infer<typeof MemberUpdateRequest>;
 
+export const InstagramConnectMode = z.enum(["off", "pilot", "all"]);
+export type InstagramConnectMode = z.infer<typeof InstagramConnectMode>;
+
 /** PORTAL#CONFIG / META — admin settings. */
 export const PortalSettings = z.object({
   /** who gets the email when a message lands in each desk */
@@ -444,6 +451,14 @@ export const PortalSettings = z.object({
   activityEmails: z.boolean().default(false),
   /** Off while testing. Phone and browser notifications (web push). */
   webPush: z.boolean().default(false),
+  /**
+   * Who may connect an Instagram account in Account: nobody, only the
+   * pilot addresses below (people with a role on the Meta app), or every
+   * athlete. Connections already made keep their daily read unless this is off.
+   */
+  instagramConnect: InstagramConnectMode.default("off"),
+  /** pilot athletes by niltv.com sign-in email (lower case) */
+  instagramPilotEmails: z.array(z.string().email()).default([]),
 });
 export type PortalSettings = z.infer<typeof PortalSettings>;
 
@@ -1111,3 +1126,77 @@ export const PortalErrorCode = z.enum([
   "CONFLICT",
 ]);
 export type PortalErrorCode = z.infer<typeof PortalErrorCode>;
+
+/* ── Instagram connect (Meta Unified Login, owner-level reads) ────────────── */
+
+/** One Instagram professional account the athlete shared with the NIL TV app. */
+export const InstagramAccount = z.object({
+  id: z.string().min(1),
+  username: z.string(),
+});
+export type InstagramAccount = z.infer<typeof InstagramAccount>;
+
+/** What one daily read of one account found. Counts only, never post content. */
+export const InstagramPullSummary = z.object({
+  accountId: z.string(),
+  username: z.string().optional(),
+  followers: z.number().int().nonnegative().optional(),
+  mediaCount: z.number().int().nonnegative().optional(),
+  /** posts read this run (latest page) */
+  mediaRead: z.number().int().nonnegative(),
+  /** posts whose like count came back */
+  likesVisible: z.number().int().nonnegative(),
+  videos: z.number().int().nonnegative(),
+  /** videos that came back with a video file */
+  videosWithFile: z.number().int().nonnegative(),
+  /** posts with media_audio_type filled in; null when Meta refused the field */
+  audioTypeFilled: z.number().int().nonnegative().nullable(),
+  insightsTried: z.number().int().nonnegative(),
+  insightsOk: z.number().int().nonnegative(),
+  /** Meta error code when this account failed */
+  errorCode: z.number().int().optional(),
+});
+export type InstagramPullSummary = z.infer<typeof InstagramPullSummary>;
+
+export const InstagramLinkStatus = z.enum(["connected", "revoked"]);
+export type InstagramLinkStatus = z.infer<typeof InstagramLinkStatus>;
+
+/** USER#{sub} / IGLINK without the token. */
+export const InstagramConnection = z.object({
+  sub: z.string(),
+  accounts: z.array(InstagramAccount),
+  status: InstagramLinkStatus,
+  connectedAt: IsoDate,
+  /** when Meta said the token ends; absent = no end given */
+  expiresAt: IsoDate.optional(),
+  lastPullAt: IsoDate.optional(),
+  lastPull: z.array(InstagramPullSummary).optional(),
+  /** Meta error code from the last failed read */
+  lastErrorCode: z.number().int().optional(),
+});
+export type InstagramConnection = z.infer<typeof InstagramConnection>;
+
+/** GET /v1/instagram: may this member connect, and their connection if any. */
+export const InstagramStatusResponse = z.object({
+  /** the switch allows this member and the Meta app is set up on this stage */
+  available: z.boolean(),
+  connection: InstagramConnection.optional(),
+});
+export type InstagramStatusResponse = z.infer<typeof InstagramStatusResponse>;
+
+/** POST /v1/instagram/start: the Meta login page to send the browser to. */
+export const InstagramStartResponse = z.object({ url: z.string().url() });
+export type InstagramStartResponse = z.infer<typeof InstagramStartResponse>;
+
+/** POST /v1/instagram/complete: what Meta put on the redirect back to /account. */
+export const InstagramCompleteRequest = z.object({
+  code: z.string().min(1).max(2048),
+  state: z.string().min(16).max(128),
+});
+export type InstagramCompleteRequest = z.infer<typeof InstagramCompleteRequest>;
+
+/** GET /v1/instagram/connections (staff): every connected athlete. */
+export const InstagramConnectionsResponse = z.object({
+  connections: z.array(InstagramConnection.extend({ name: z.string(), email: z.string() })),
+});
+export type InstagramConnectionsResponse = z.infer<typeof InstagramConnectionsResponse>;

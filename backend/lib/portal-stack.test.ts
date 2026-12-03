@@ -5,7 +5,7 @@ import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { PORTAL_LEADING_KEYS, PortalStack, SWALLOWED_TERMS, portalOrigins } from "./portal-stack";
+import { INSTAGRAM_WEBHOOK_PATH, PORTAL_LEADING_KEYS, PortalStack, SWALLOWED_TERMS, portalOrigins } from "./portal-stack";
 
 function synth(stage = "test", context: Record<string, string> = {}): Template {
   const app = new App({ context });
@@ -27,12 +27,15 @@ function synth(stage = "test", context: Record<string, string> = {}): Template {
 describe("PortalStack", () => {
   const template = synth();
 
-  it("puts every route behind the Cognito JWT authorizer", () => {
+  it("puts every route behind the Cognito JWT authorizer, except Meta's signed webhook", () => {
     const routes = template.findResources("AWS::ApiGatewayV2::Route");
     expect(Object.keys(routes).length).toBeGreaterThanOrEqual(30);
+    const open: string[] = [];
     for (const route of Object.values(routes)) {
-      expect(route["Properties"]["AuthorizationType"]).toBe("JWT");
+      if (route["Properties"]["AuthorizationType"] === "JWT") continue;
+      open.push(route["Properties"]["RouteKey"] as string);
     }
+    expect(open.sort()).toEqual([`GET ${INSTAGRAM_WEBHOOK_PATH}`, `POST ${INSTAGRAM_WEBHOOK_PATH}`]);
     template.hasResourceProperties("AWS::ApiGatewayV2::Authorizer", {
       AuthorizerType: "JWT",
       JwtConfiguration: { Audience: ["web-client"] },
@@ -119,6 +122,7 @@ describe("PortalStack", () => {
     expect(names.sort()).toEqual(
       [
         "niltv-test-portal-api-5xx",
+        "niltv-test-portal-instagram-pull-errors",
         "niltv-test-portal-notify-errors",
         "niltv-test-portal-summary-errors",
         "niltv-test-portal-roster-sync-errors",
@@ -128,7 +132,7 @@ describe("PortalStack", () => {
         "niltv-test-portal-swallowed-errors",
       ].sort(),
     );
-    template.resourceCountIs("AWS::Logs::MetricFilter", 11);
+    template.resourceCountIs("AWS::Logs::MetricFilter", 13);
     template.hasResourceProperties("AWS::Logs::MetricFilter", {
       FilterPattern: Match.stringLikeRegexp("one summary failed"),
     });
@@ -201,6 +205,30 @@ describe("PortalStack", () => {
     template.hasResourceProperties("AWS::Logs::LogGroup", {
       LogGroupName: "/aws/apigateway/niltv-test-portal-access",
       RetentionInDays: 30,
+    });
+  });
+
+  it("keeps Instagram tokens behind their own key: one function encrypts, two decrypt", () => {
+    template.hasResourceProperties("AWS::KMS::Key", { EnableKeyRotation: true });
+    const policies = Object.values(template.findResources("AWS::IAM::Policy"));
+    const withAction = (action: string) =>
+      policies.filter((p) =>
+        (p["Properties"]["PolicyDocument"]["Statement"] as { Action: string | string[] }[]).some((st) =>
+          (Array.isArray(st.Action) ? st.Action : [st.Action]).includes(action),
+        ),
+      ).length;
+    expect(withAction("kms:Encrypt")).toBe(1);
+    expect(withAction("kms:Decrypt")).toBe(2);
+  });
+
+  it("reads connected Instagram accounts once a day, one run at a time", () => {
+    template.hasResourceProperties("AWS::Events::Rule", {
+      Name: "niltv-test-portal-instagram-pull",
+      ScheduleExpression: "cron(30 7 * * ? *)",
+    });
+    template.hasResourceProperties("AWS::Lambda::Function", {
+      FunctionName: "niltv-test-portal-instagram-pull",
+      ReservedConcurrentExecutions: 1,
     });
   });
 });
