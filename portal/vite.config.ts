@@ -7,4 +7,14 @@ export default defineConfig({
   plugins: [react()],
   server: { port: 5190, strictPort: true },
   preview: { port: 5190, strictPort: true },
+  build: {
+    rollupOptions: {
+      output: {
+        // The host answers unknown extensions like .mjs with the app page, so
+        // module files ship as .js (the pdf.js worker is one).
+        assetFileNames: (asset) =>
+          (asset.names?.[0] ?? asset.name ?? "").endsWith(".mjs") ? "assets/[name]-[hash].js" : "assets/[name]-[hash][extname]",
+      },
+    },
+  },
 });

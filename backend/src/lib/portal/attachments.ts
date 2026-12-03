@@ -10,10 +10,19 @@
  * out in one message only.
  *
  * Reading: every link is signed per request for someone who can read the
- * thread. Files always download (attachment, octet-stream); only JPG, PNG
- * and WebP show inline, so nothing uploaded can run in the portal.
+ * thread. The download link is always octet-stream + attachment. A file the
+ * portal can show (photos, video, audio, PDF, plain text, by extension) also
+ * gets a preview link served as one fixed safe type, never the uploader's, so
+ * nothing uploaded can run as a page.
  */
-import { type AttachmentKind, type MessageAttachment, attachmentKind, attachmentLimit } from "@niltv/types";
+import {
+  type AttachmentKind,
+  type MessageAttachment,
+  type PreviewKind,
+  attachmentKind,
+  attachmentLimit,
+  previewFor,
+} from "@niltv/types";
 import { z } from "zod";
 import { safeFileName } from "./hub";
 
@@ -91,14 +100,31 @@ export const PROBLEM_TEXT: Record<AttachmentProblem, string> = {
 
 export const toStored = ({ authorSub: _a, at: _t, ...rest }: PendingAttachment): StoredAttachment => rest;
 
-export const presentAttachment = (a: StoredAttachment, url?: string): MessageAttachment => ({
-  id: a.id,
-  kind: a.kind,
-  name: a.name,
-  size: a.size,
-  type: a.type,
-  ...(url ? { url } : {}),
-});
+export interface AttachmentLinks {
+  url: string;
+  previewUrl?: string;
+}
+
+export const presentAttachment = (a: StoredAttachment, links?: AttachmentLinks): MessageAttachment => {
+  const shown = previewOf(a);
+  return {
+    id: a.id,
+    kind: a.kind,
+    name: a.name,
+    size: a.size,
+    type: a.type,
+    ...(links ? { url: links.url } : {}),
+    ...(shown ? { preview: shown.preview } : {}),
+    ...(links?.previewUrl ? { previewUrl: links.previewUrl } : {}),
+  };
+};
+
+/** How the portal shows this attachment in place, and the one type its preview is served as. */
+export function previewOf(a: Pick<StoredAttachment, "kind" | "name" | "type">): { preview: PreviewKind; type: string } | undefined {
+  // A photo was checked as JPG, PNG or WebP when it was uploaded, whatever its name says.
+  if (a.kind === "image") return { preview: "image", type: a.type };
+  return previewFor(a.name);
+}
 
 /** The stored list on a message row; anything malformed is dropped. */
 export function readAttachments(value: unknown): StoredAttachment[] {
@@ -109,12 +135,19 @@ export function readAttachments(value: unknown): StoredAttachment[] {
   });
 }
 
-/** Read-link options: photos inline as their own type, files as a download. */
-export function readDisposition(a: StoredAttachment): { ResponseContentType: string; ResponseContentDisposition: string } {
-  const name = safeFileName(a.name);
-  return a.kind === "image"
-    ? { ResponseContentType: a.type, ResponseContentDisposition: `inline; filename="${name}"` }
-    : { ResponseContentType: "application/octet-stream", ResponseContentDisposition: `attachment; filename="${name}"` };
+type Served = { ResponseContentType: string; ResponseContentDisposition: string };
+
+/** The download link: always plain bytes saved to disk. */
+export const downloadDisposition = (a: StoredAttachment): Served => ({
+  ResponseContentType: "application/octet-stream",
+  ResponseContentDisposition: `attachment; filename="${safeFileName(a.name)}"`,
+});
+
+/** The preview link, for attachments the portal can show: inline, as the fixed type for its kind. */
+export function previewDisposition(a: StoredAttachment): Served | undefined {
+  const shown = previewOf(a);
+  if (!shown) return undefined;
+  return { ResponseContentType: shown.type, ResponseContentDisposition: `inline; filename="${safeFileName(a.name)}"` };
 }
 
 /** Markdown marks out, for the inbox line and notifications. */

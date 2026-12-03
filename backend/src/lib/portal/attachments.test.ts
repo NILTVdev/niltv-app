@@ -6,8 +6,10 @@ import {
   messageLine,
   newAttachment,
   plainText,
+  downloadDisposition,
+  previewDisposition,
+  previewOf,
   readAttachments,
-  readDisposition,
 } from "./attachments";
 
 const MB = 1024 ** 2;
@@ -70,15 +72,35 @@ describe("checkAttachment", () => {
   });
 });
 
-describe("readDisposition", () => {
-  it("shows photos inline and makes every other file a download", () => {
-    const photo = newAttachment("c1", "a", "u1", { name: "p.png", size: 1, type: "image/png" }, "t");
-    const file = newAttachment("c1", "b", "u1", { name: "page.html", size: 1, type: "text/html" }, "t");
-    expect(readDisposition(photo)).toEqual({ ResponseContentType: "image/png", ResponseContentDisposition: 'inline; filename="p.png"' });
-    expect(readDisposition(file)).toEqual({
+describe("download and preview links", () => {
+  const file = (name: string, type = "application/octet-stream") => {
+    const { authorSub: _a, at: _t, ...rest } = newAttachment("c1", "a", "u1", { name, size: 1, type }, "t");
+    return rest;
+  };
+
+  it("always downloads as plain bytes", () => {
+    expect(downloadDisposition(file("p.png", "image/png"))).toEqual({
       ResponseContentType: "application/octet-stream",
-      ResponseContentDisposition: 'attachment; filename="page.html"',
+      ResponseContentDisposition: 'attachment; filename="p.png"',
     });
+  });
+
+  it("previews what a browser can show, as a fixed type", () => {
+    expect(previewDisposition(file("p.png", "image/png"))).toEqual({
+      ResponseContentType: "image/png",
+      ResponseContentDisposition: 'inline; filename="p.png"',
+    });
+    expect(previewOf(file("Game Film.MOV"))).toEqual({ preview: "video", type: "video/mp4" });
+    expect(previewOf(file("brief.pdf"))).toEqual({ preview: "pdf", type: "application/pdf" });
+    expect(previewOf(file("notes.csv"))).toEqual({ preview: "text", type: "text/plain; charset=utf-8" });
+    expect(previewOf(file("song.mp3"))).toEqual({ preview: "audio", type: "audio/mpeg" });
+    expect(previewOf(file("loop.gif"))).toEqual({ preview: "image", type: "image/gif" });
+  });
+
+  it("never previews pages, scripts, vector images or office files", () => {
+    for (const name of ["page.html", "page.htm", "a.svg", "run.js", "deck.pptx", "sheet.xlsx", "noext"]) {
+      expect(previewDisposition(file(name))).toBeUndefined();
+    }
   });
 });
 
