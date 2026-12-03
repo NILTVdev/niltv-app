@@ -50,11 +50,18 @@ export function Shell({ screen, children }: { screen: Screen; children: ReactNod
   const extra = moreItems(member.role);
   const [moreOpen, setMoreOpen] = useState(false);
   const [pinned, setPinned] = useState(() => readRailPref() === "open");
-  const togglePinned = () =>
+  /**
+   * Set by Collapse: the pointer (or focus) is still on the menu, which would
+   * open it again over the page. It stays shut until the pointer leaves.
+   */
+  const [hold, setHold] = useState(false);
+  const togglePinned = () => {
+    setHold(pinned);
     setPinned((open) => {
       saveRailPref(open ? "rail" : "open");
       return !open;
     });
+  };
   const sheetRef = useRef<HTMLDivElement>(null);
   const moreBtnRef = useRef<HTMLButtonElement>(null);
   const mainRef = useRef<HTMLElement>(null);
@@ -158,9 +165,19 @@ export function Shell({ screen, children }: { screen: Screen; children: ReactNod
           <Avatar name={member.name} role={role} />
         </Link>
       </div>
-      <div className={`shell${pinned ? "" : " rail"}`}>
+      <div className={`shell${pinned ? "" : " rail"}${hold ? " hold" : ""}`}>
         <div className="side-slot">
-        <aside className="side" aria-label="Portal menu">
+        <aside
+          className="side"
+          aria-label="Portal menu"
+          onMouseLeave={() => setHold(false)}
+          onFocus={(e) => {
+            if (!(e.target as HTMLElement).classList.contains("railbtn")) setHold(false);
+          }}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHold(false);
+          }}
+        >
           <Mark />
           <div className="me">
             <Avatar name={member.name} role={role} />
