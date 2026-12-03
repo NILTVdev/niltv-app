@@ -41,7 +41,7 @@ export function Athletes() {
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return athletes
-      .filter((m) => !needle || `${m.name} ${m.email} ${m.instagram ?? ""}`.toLowerCase().includes(needle))
+      .filter((m) => !needle || `${m.name} ${m.email} ${m.instagram ?? ""} ${m.school ?? ""}`.toLowerCase().includes(needle))
       .filter((m) => !status || m.status === status)
       .filter((m) => !campus || (campus === "none" ? !m.campus : m.campus === campus))
       .filter((m) => !sport || (sport === "none" ? !m.sport : m.sport === sport))
@@ -53,7 +53,7 @@ export function Athletes() {
   const shownPending = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return (pending.data ?? [])
-      .filter((p) => !needle || `${p.name} ${p.email}`.toLowerCase().includes(needle))
+      .filter((p) => !needle || `${p.name} ${p.email} ${p.school ?? ""}`.toLowerCase().includes(needle))
       .filter((p) => !campus || (campus === "none" ? !p.campus : p.campus === campus))
       .filter((p) => !sport || (sport === "none" ? !p.sport : p.sport === sport))
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -103,7 +103,7 @@ export function Athletes() {
       <div className="two" role="search" aria-label="Filter athletes">
         <div className="field">
           <label htmlFor="at-q">Search</label>
-          <input id="at-q" type="search" value={q} placeholder="Name, email or Instagram" onChange={(e) => setQ(e.target.value)} />
+          <input id="at-q" type="search" value={q} placeholder="Name, email, Instagram or school" onChange={(e) => setQ(e.target.value)} />
         </div>
         <div className="field">
           <label htmlFor="at-status">Status</label>
@@ -151,6 +151,7 @@ export function Athletes() {
             <thead>
               <tr>
                 <th scope="col">Athlete</th>
+                <th scope="col">School</th>
                 <th scope="col">Campus</th>
                 <th scope="col">Sport</th>
                 <th scope="col">Status</th>
@@ -206,6 +207,7 @@ function NoAccountList({
             <thead>
               <tr>
                 <th scope="col">Athlete</th>
+                <th scope="col">School</th>
                 <th scope="col">Campus</th>
                 <th scope="col">Sport</th>
                 <th scope="col">Invite</th>
@@ -260,6 +262,7 @@ function NoAccountRow({ p, admin }: { p: PendingAthlete; admin: boolean }) {
           <div className="t">{p.name}</div>
           <div className="c">{p.email}</div>
         </td>
+        <td data-label="School">{p.school || <span className="muted">None</span>}</td>
         <td data-label="Campus">{campusName(p.campus) || <span className="muted">None</span>}</td>
         <td data-label="Sport">{p.sport ?? <span className="muted">None</span>}</td>
         <td data-label="Invite">
@@ -306,7 +309,7 @@ function NoAccountRow({ p, admin }: { p: PendingAthlete; admin: boolean }) {
       </tr>
       {linking ? (
         <tr className="editrow">
-          <td colSpan={5}>
+          <td colSpan={6}>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -397,6 +400,7 @@ function AthleteRow({ m, admin }: { m: PortalMember; admin: boolean }) {
             {m.instagram ? ` · @${m.instagram.replace(/^@/, "")}` : ""}
           </div>
         </td>
+        <td data-label="School">{m.school || <span className="muted">None</span>}</td>
         <td data-label="Campus">{campusName(m.campus) || <span className="muted">None</span>}</td>
         <td data-label="Sport">{m.sport ?? <span className="muted">None</span>}</td>
         <td data-label="Status">
@@ -447,7 +451,7 @@ function AthleteRow({ m, admin }: { m: PortalMember; admin: boolean }) {
       </tr>
       {editing ? (
         <tr className="editrow">
-          <td colSpan={7}>
+          <td colSpan={8}>
             <div className="two">
               <div className="field">
                 <label htmlFor={`ec-${m.sub}`}>
