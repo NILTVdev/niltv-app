@@ -53,3 +53,13 @@ describe("roster sync", () => {
     expect(profileFromAmbassador({ ...amb, ig_username: null }, undefined, "2026-09-10T00:00:00Z")).toBeUndefined();
   });
 });
+
+describe("previousHandlesOf with second accounts", () => {
+  it("adds other_usernames to previous usernames, normalized and once each", () => {
+    expect(previousHandlesOf({ previous_usernames: "old.handle", other_usernames: "@Second.Acct, old.handle" }))
+      .toEqual(["old.handle", "second.acct"]);
+    expect(previousHandlesOf({ previous_usernames: null, other_usernames: ["alt_one", " Alt_Two "] }))
+      .toEqual(["alt_one", "alt_two"]);
+    expect(previousHandlesOf({ previous_usernames: "only.old" })).toEqual(["only.old"]);
+  });
+});
