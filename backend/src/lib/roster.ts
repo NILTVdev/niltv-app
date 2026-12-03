@@ -27,6 +27,8 @@ export interface DashboardAmbassador {
   ig_username: string | null;
   display_name: string | null;
   previous_usernames: string | null;
+  /** Other accounts the same person posts from (comma-separated). Older dashboards omit it. */
+  other_usernames?: string | string[] | null;
   campus: string | null;
   school: string | null;
   sport: string | null;
@@ -85,11 +87,16 @@ export function displayNameOf(a: Pick<DashboardAmbassador, "display_name" | "ig_
   return a.ig_username ?? "Athlete";
 }
 
-export const previousHandlesOf = (a: Pick<DashboardAmbassador, "previous_usernames">): string[] =>
-  (a.previous_usernames ?? "")
-    .split(",")
+const handleList = (v: string | string[] | null | undefined): string[] =>
+  (Array.isArray(v) ? v : (v ?? "").split(","))
     .map((h) => h.trim().toLowerCase().replace(/^@/, ""))
     .filter((h) => h.length > 0 && h !== "none");
+
+/** Every handle besides the current one that should credit this person:
+ * old usernames and second accounts, once each. */
+export const previousHandlesOf = (
+  a: Pick<DashboardAmbassador, "previous_usernames"> & Partial<Pick<DashboardAmbassador, "other_usernames">>,
+): string[] => [...new Set([...handleList(a.previous_usernames), ...handleList(a.other_usernames)])];
 
 /**
  * The Profile row for an ambassador, merged over the existing row when one
