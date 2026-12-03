@@ -393,11 +393,14 @@ export function useSetPushEnabled() {
   });
 }
 
-/** POST /v1/newsletter — public capture; `source` tags the entry point (spec §5.6). */
+/**
+ * POST /v1/newsletter — signed-in only: the server subscribes the account's
+ * verified email from the ID token. `source` tags the entry point (spec §5.6).
+ */
 export function useNewsletterSignup() {
   return useMutation({
     mutationFn: (body: NewsletterRequest) =>
-      request("/v1/newsletter", AckResponse, { method: "POST", body, auth: false }),
+      request("/v1/newsletter", AckResponse, { method: "POST", body, auth: true }),
     onSuccess: (_data, body) => track("newsletter_signup", { source: body.source }),
   });
 }
