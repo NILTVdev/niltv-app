@@ -97,6 +97,49 @@ describe("GET /v1/profiles handler", () => {
     vi.restoreAllMocks();
   });
 
+  it("bounds preview queries to eight while visiting every cleared athlete once", async () => {
+    const rows = Array.from({ length: 19 }, (_, index) =>
+      profileRow(`ath-${index}`, `Athlete ${index}`, ["athlete"]),
+    );
+    let active = 0;
+    let peak = 0;
+    const queried: string[] = [];
+    sendMock.mockImplementation(async (command: { input: Record<string, unknown> }) => {
+      if (command.input.IndexName === "GSI1") return { Items: rows };
+      const values = command.input.ExpressionAttributeValues as Record<string, string>;
+      queried.push(values[":pk"]!);
+      peak = Math.max(peak, ++active);
+      await Promise.resolve();
+      active--;
+      return { Items: [] };
+    });
+
+    const res = await invoke({ queryStringParameters: { include: "latestVideo" } });
+
+    expect(res.statusCode).toBe(200);
+    expect(peak).toBe(8);
+    expect(active).toBe(0);
+    expect(queried.sort()).toEqual(rows.map((row) => row.PK).sort());
+    expect(JSON.parse(res.body ?? "").profiles.map((profile: { id: string }) => profile.id))
+      .toEqual(rows.map((row) => row.id));
+  });
+
+  it("propagates a preview query failure instead of reporting an empty Discover feed", async () => {
+    const failure = new Error("creator index unavailable");
+    sendMock.mockResolvedValueOnce({ Items: [storedRows[0]] }).mockRejectedValueOnce(failure);
+
+    await expect(invoke({ queryStringParameters: { include: "latestVideo" } })).rejects.toThrow(failure);
+  });
+
+  it("rejects a request without the origin secret before reading athletes or previews", async () => {
+    process.env.ORIGIN_VERIFY_SECRET = "test-only-origin-secret";
+
+    const res = await invoke({ queryStringParameters: { include: "latestVideo" } });
+
+    expect(res.statusCode).toBe(403);
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
   it("returns every profile as chips in stored order without a filter", async () => {
     sendMock.mockResolvedValueOnce({ Items: storedRows });
 
@@ -125,6 +168,7 @@ describe("GET /v1/profiles handler", () => {
       ambassadorRank: 1,
     });
     expect(body.profiles[2].isAmbassador).toBe(false);
+    expect(sendMock).toHaveBeenCalledTimes(1);
   });
 
   it("filter=ambassador keeps only ambassador-status rows in rank order", async () => {
@@ -136,6 +180,7 @@ describe("GET /v1/profiles handler", () => {
     const body = JSON.parse(res.body ?? "");
     expect(body.profiles.map((p: { id: string }) => p.id)).toEqual(["ath-maya", "ath-camila"]);
     expect(body.profiles.every((p: { isAmbassador: boolean }) => p.isAmbassador)).toBe(true);
+    expect(sendMock).toHaveBeenCalledTimes(1);
   });
 
   it("returns 400 INVALID_PARAM for an unsupported filter", async () => {
