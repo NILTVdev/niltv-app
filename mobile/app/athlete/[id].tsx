@@ -150,7 +150,7 @@ export default function AthleteScreen() {
   const feed = useCreatorContentList(!isChannelProfile && (videosOnly || data) ? id : "");
   const pagedClips = feed.data?.pages.flatMap((page) => page.items);
   const clips: ContentCard[] = feed.isError ? [] : pagedClips ?? data?.content ?? [];
-  const showGrid = segment === "Content";
+  const showGrid = videosOnly || segment === "Content";
 
   if (isChannelProfile && profileChannelId) {
     return (
@@ -348,6 +348,7 @@ export default function AthleteScreen() {
         )}
         ListEmptyComponent={
           (videosOnly ? feed.isSuccess : data) && showGrid ? (
+            feed.isPending ? <LoadingState /> :
             feed.isError ? <ErrorState onRetry={() => void feed.refetch()} /> :
             <EmptyState message="No clips yet. Their first drop lands here." />
           ) : null
