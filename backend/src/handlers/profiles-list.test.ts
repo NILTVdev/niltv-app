@@ -43,6 +43,25 @@ const storedRows = [
 ];
 
 describe("GET /v1/profiles handler", () => {
+  it.each([
+    { id: "clip-1", publishedAt: "not-a-date" },
+    { publishedAt: "2026-10-01T00:00:00Z" },
+    { id: "", publishedAt: "2026-10-01T00:00:00Z" },
+  ])("omits malformed preview metadata without losing the roster: %j", async (clip) => {
+    sendMock.mockImplementation(async (command: { input: Record<string, unknown> }) => {
+      if (command.input.IndexName === "GSI1") return { Items: storedRows };
+      const values = command.input.ExpressionAttributeValues as Record<string, string>;
+      return { Items: [{ ...clip, athleteId: values[":pk"]?.replace("ATHLETE#", "") }] };
+    });
+
+    const res = await invoke({ queryStringParameters: { include: "latestVideo" } });
+
+    expect(res.statusCode).toBe(200);
+    const profiles = JSON.parse(res.body ?? "").profiles;
+    expect(profiles).toHaveLength(storedRows.length);
+    expect(profiles.every((profile: { latestVideo?: unknown }) => profile.latestVideo === undefined)).toBe(true);
+  });
+
   it("optionally includes the newest video and keeps empty athletes in the roster", async () => {
     sendMock.mockImplementation(async (command: { input: Record<string, unknown> }) => {
       if (command.input.IndexName === "GSI1") return { Items: storedRows };
