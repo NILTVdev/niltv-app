@@ -27,12 +27,17 @@ function synth(stage = "test", context: Record<string, string> = {}): Template {
 describe("PortalStack", () => {
   const template = synth();
 
-  it("puts every route behind the Cognito JWT authorizer", () => {
+  it("puts every route behind the Cognito JWT authorizer, except one-click unsubscribe", () => {
     const routes = template.findResources("AWS::ApiGatewayV2::Route");
     expect(Object.keys(routes).length).toBeGreaterThanOrEqual(30);
+    const open: string[] = [];
     for (const route of Object.values(routes)) {
-      expect(route["Properties"]["AuthorizationType"]).toBe("JWT");
+      const type = route["Properties"]["AuthorizationType"] ?? "NONE";
+      if (type === "JWT") continue;
+      open.push(route["Properties"]["RouteKey"]);
     }
+    // Mail clients POST the List-Unsubscribe link with no sign-in; its HMAC is the check.
+    expect(open).toEqual(["POST /v1/unsubscribe"]);
     template.hasResourceProperties("AWS::ApiGatewayV2::Authorizer", {
       AuthorizerType: "JWT",
       JwtConfiguration: { Audience: ["web-client"] },
@@ -126,6 +131,7 @@ describe("PortalStack", () => {
         "niltv-test-portal-notify-dlq-new",
         "niltv-test-portal-notify-queue-age",
         "niltv-test-portal-swallowed-errors",
+    "niltv-test-portal-unsubscribe-errors",
       ].sort(),
     );
     template.resourceCountIs("AWS::Logs::MetricFilter", 11);

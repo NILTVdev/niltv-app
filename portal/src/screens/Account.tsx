@@ -32,7 +32,7 @@ import { useMe } from "../ui/me";
 import { useToast } from "../ui/Toast";
 import { usePush } from "../ui/usePush";
 
-const NOTIFY_KEYS = [...NotifyTopicEnum.options, "previews"] as const satisfies readonly (keyof NotifyPrefs)[];
+const NOTIFY_KEYS = [...NotifyTopicEnum.options, "previews", "emails"] as const satisfies readonly (keyof NotifyPrefs)[];
 
 export function Account() {
   const { member, notifications, signOut } = useMe();
@@ -198,6 +198,12 @@ export function Account() {
             Right away sends a phone or browser notification. Anything still unread an hour later goes in one summary
             email. Summary emails never arrive between 10 PM and 8 AM in your time zone.
           </p>
+          <Switch
+            checked={notify.emails}
+            onChange={(on) => setNotify((cur) => ({ ...cur, emails: on }))}
+            label="Email me"
+            help="Off stops summary, announcement and schedule emails. Phone and browser notifications stay on."
+          />
           {notifications.webPush ? (
             <>
               <Switch

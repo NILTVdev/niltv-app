@@ -116,10 +116,12 @@ export type EmailShellInput = {
   body: string;
   /** Small closing line ("Expires in 24 hours…"). */
   tail: string;
+  /** Extra footer lines under the policy links, already escaped (unsubscribe, postal address). */
+  footer?: string;
 };
 
 /** The whole document. */
-export function emailShell({ logoBase, title, heading, lead, body, tail }: EmailShellInput): string {
+export function emailShell({ logoBase, title, heading, lead, body, tail, footer }: EmailShellInput): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -156,7 +158,7 @@ ${hairline()}
 
 <tr><td style="padding:44px 0 0 0;">
 ${hairline()}
-<div style="font-family:${EMAIL_BODY_FONT};font-size:12px;line-height:19px;color:${EMAIL_FAINT};padding-top:16px;">NILTV &middot; <a href="https://niltv.com" style="color:${EMAIL_GOLD};text-decoration:none;">niltv.com</a> &middot; <a href="${PRIVACY_URL}" style="color:${EMAIL_GOLD};text-decoration:none;">Privacy Policy</a> &middot; <a href="${TERMS_URL}" style="color:${EMAIL_GOLD};text-decoration:none;">Terms of Use</a></div>
+<div style="font-family:${EMAIL_BODY_FONT};font-size:12px;line-height:19px;color:${EMAIL_FAINT};padding-top:16px;">NILTV &middot; <a href="https://niltv.com" style="color:${EMAIL_GOLD};text-decoration:none;">niltv.com</a> &middot; <a href="${PRIVACY_URL}" style="color:${EMAIL_GOLD};text-decoration:none;">Privacy Policy</a> &middot; <a href="${TERMS_URL}" style="color:${EMAIL_GOLD};text-decoration:none;">Terms of Use</a></div>${footer ?? ""}
 </td></tr>
 
 </table>

@@ -49,7 +49,7 @@ interface Person {
 }
 
 /** Every throwaway account keeps every topic off. */
-const QUIET = { direct: "off", groups: "off", announcements: "off", channels: "off", schedule: "off", postings: "off", previews: true } as const;
+const QUIET = { direct: "off", groups: "off", announcements: "off", channels: "off", schedule: "off", postings: "off", previews: true, emails: true } as const;
 
 async function call(person: Person | undefined, method: string, path: string, body?: unknown): Promise<{ status: number; json: Json }> {
   const res = await fetch(API + path, {

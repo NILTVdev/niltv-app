@@ -47,6 +47,7 @@ describe("notification preferences", () => {
       schedule: "now",
       postings: "daily",
       previews: true,
+      emails: true,
     });
   });
 
