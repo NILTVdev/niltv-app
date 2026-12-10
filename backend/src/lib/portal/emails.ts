@@ -7,7 +7,8 @@
  * dynamic is HTML-escaped before it reaches the shell.
  */
 import { SESv2Client, SendEmailCommand } from "@aws-sdk/client-sesv2";
-import { buttonBlock, emailShell, PRIVACY_URL, TERMS_URL } from "../email-shell";
+import { buttonBlock, EMAIL_BODY_FONT, EMAIL_FAINT, EMAIL_GOLD, emailShell, PRIVACY_URL, TERMS_URL } from "../email-shell";
+import type { UnsubscribeLinks } from "./unsubscribe";
 
 let ses: SESv2Client | undefined;
 const getSes = (): SESv2Client => (ses ??= new SESv2Client({}));
@@ -49,7 +50,23 @@ export interface PortalEmail {
 const BODY_STYLE =
   "font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#b3b3b3;";
 
-export function renderEmail(email: PortalEmail): { html: string; text: string } {
+/** The company postal address for the footer, when one is set (EMAIL_POSTAL_ADDRESS). */
+const postalAddress = (): string | undefined => process.env.EMAIL_POSTAL_ADDRESS?.trim() || undefined;
+
+function footerHtml(unsubscribe: UnsubscribeLinks | undefined): string {
+  const line = (inner: string): string =>
+    `<div style="font-family:${EMAIL_BODY_FONT};font-size:12px;line-height:19px;color:${EMAIL_FAINT};padding-top:8px;">${inner}</div>`;
+  const address = postalAddress();
+  return (
+    (unsubscribe
+      ? line(
+          `Don't want these emails? <a href="${escapeHtml(unsubscribe.page)}" style="color:${EMAIL_GOLD};text-decoration:none;">Unsubscribe</a>`,
+        )
+      : "") + (address ? line(escapeHtml(address)) : "")
+  );
+}
+
+export function renderEmail(email: PortalEmail, unsubscribe?: UnsubscribeLinks): { html: string; text: string } {
   const paragraphs = (email.paragraphs ?? [])
     .map(
       (p) =>
@@ -75,6 +92,7 @@ export function renderEmail(email: PortalEmail): { html: string; text: string } 
     lead: escapeHtml(email.lead),
     body: paragraphs + rows + (button || '<tr><td style="padding:0 0 34px 0;"></td></tr>'),
     tail: escapeHtml(tail),
+    footer: footerHtml(unsubscribe),
   });
   const text = [
     email.lead,
@@ -88,6 +106,8 @@ export function renderEmail(email: PortalEmail): { html: string; text: string } 
     "",
     "NIL TV",
     `Privacy Policy: ${PRIVACY_URL}\nTerms of Use: ${TERMS_URL}`,
+    ...(unsubscribe ? [`Unsubscribe: ${unsubscribe.page}`] : []),
+    ...(postalAddress() ? [postalAddress()!] : []),
   ].join("\n\n");
   return { html, text };
 }
@@ -95,13 +115,20 @@ export function renderEmail(email: PortalEmail): { html: string; text: string } 
 /** Reserved test domains (RFC 2606): smoke-test accounts use them and must never cost a bounce. */
 export const isTestAddress = (address: string): boolean => /\.(invalid|test|example)$/i.test(address.trim());
 
-export async function sendEmail(to: string, email: PortalEmail, replyTo?: string): Promise<boolean> {
+export interface SendOptions {
+  replyTo?: string;
+  /** Activity email to a member: adds the List-Unsubscribe headers and the footer link. */
+  unsubscribe?: UnsubscribeLinks;
+}
+
+export async function sendEmail(to: string, email: PortalEmail, options: SendOptions = {}): Promise<boolean> {
+  const { replyTo, unsubscribe } = options;
   if (isTestAddress(to)) {
     console.log("portal: skipped email to a test address", { subject: email.subject });
     return false;
   }
   const from = process.env.FROM_EMAIL ?? "portal@niltv.com";
-  const { html, text } = renderEmail(email);
+  const { html, text } = renderEmail(email, unsubscribe);
   const command = new SendEmailCommand({
     FromEmailAddress: `NIL TV Portal <${from}>`,
     Destination: { ToAddresses: [to] },
@@ -112,6 +139,16 @@ export async function sendEmail(to: string, email: PortalEmail, replyTo?: string
         // apostrophes would arrive garbled.
         Subject: { Data: email.subject, Charset: "UTF-8" },
         Body: { Text: { Data: text, Charset: "UTF-8" }, Html: { Data: html, Charset: "UTF-8" } },
+        // RFC 2369 + RFC 8058: Gmail and Apple Mail show their own Unsubscribe
+        // button and POST to this link, with no sign-in.
+        ...(unsubscribe
+          ? {
+              Headers: [
+                { Name: "List-Unsubscribe", Value: `<${unsubscribe.oneClick}>` },
+                { Name: "List-Unsubscribe-Post", Value: "List-Unsubscribe=One-Click" },
+              ],
+            }
+          : {}),
       },
     },
   });

@@ -58,7 +58,8 @@ import {
   summarize,
   teamLabel,
 } from "../../lib/portal/conversations";
-import { type PortalEmail, formatWhen, isTestAddress, sendEmail, siteSignupUrl } from "../../lib/portal/emails";
+import { type PortalEmail, type SendOptions, formatWhen, isTestAddress, sendEmail, siteSignupUrl } from "../../lib/portal/emails";
+import { unsubscribeLinks } from "../../lib/portal/unsubscribe";
 import { deskRecipients, deskStaff, getMember, getMembers, getSettings, listMembers } from "../../lib/portal/members";
 import { eventReplies, hasAnswered } from "../../lib/portal/events";
 import { getPending, markInviteSent } from "../../lib/portal/pending";
@@ -67,6 +68,7 @@ import {
   LAST_MINUTE_MS,
   type SummaryNote,
   cadenceFor,
+  emailsOn,
   localDay,
   messageTopic,
   shouldPush,
@@ -128,7 +130,7 @@ async function maybePush(member: PortalMember, topic: NotifyTopic, payload: Omit
 
 /** Count the activity toward the member's summary email, unless the topic is off for them. */
 async function maybeQueue(member: PortalMember, topic: NotifyTopic, at: Date, reach: Reach, note?: SummaryNote): Promise<void> {
-  if (!reach.settings.activityEmails) return;
+  if (!reach.settings.activityEmails || !emailsOn(member)) return;
   const cadence = cadenceFor(member, topic);
   if (cadence === "off") return;
   await queueSummary(member, { at, cadence, ...(note ? { note } : {}) });
@@ -237,8 +239,8 @@ async function messageNotice(convId: string, messageId: string, reach: Reach): P
     // A mention gets through a muted thread; nothing else does.
     if ((state?.muted && !mentioned) || (state && state.lastReadSeq >= msg.seq)) return;
     const topic = messageTopic(meta, mentioned);
-    if (important && reach.settings.activityEmails && cadenceFor(member, topic) !== "off") {
-      await sendEmail(member.email, importantEmail(meta));
+    if (important && reach.settings.activityEmails && emailsOn(member) && cadenceFor(member, topic) !== "off") {
+      await sendEmail(member.email, importantEmail(meta), { unsubscribe: await unsubscribeLinks(member.sub) });
     } else {
       await maybeQueue(member, topic, at, reach);
     }
@@ -256,10 +258,10 @@ async function messageNotice(convId: string, messageId: string, reach: Reach): P
  * repeat the email to an address that already got it; that beats losing it.
  * A reserved test address is skipped, which is not a failure.
  */
-async function sendAll(addresses: Iterable<string>, email: PortalEmail, replyTo?: string): Promise<void> {
+async function sendAll(addresses: Iterable<string>, email: PortalEmail, options: SendOptions = {}): Promise<void> {
   let failed = 0;
   for (const address of addresses) {
-    const sent = replyTo ? await sendEmail(address, email, replyTo) : await sendEmail(address, email);
+    const sent = await sendEmail(address, email, options);
     if (!sent && !isTestAddress(address)) failed++;
   }
   if (failed > 0) throw new Error(`portal: ${failed} required email(s) failed`);
@@ -479,8 +481,8 @@ async function eventNotice(notice: Extract<PortalNotice, { type: `event.${string
         tag,
       };
     }
-    if (urgent && email && reach.settings.activityEmails && cadenceFor(m, "schedule") !== "off") {
-      await sendEmail(m.email, email);
+    if (urgent && email && reach.settings.activityEmails && emailsOn(m) && cadenceFor(m, "schedule") !== "off") {
+      await sendEmail(m.email, email, { unsubscribe: await unsubscribeLinks(m.sub) });
     } else {
       // Polls and unanswered events are worked out fresh when the summary goes out.
       await maybeQueue(m, "schedule", reach.now, reach, note);
@@ -530,7 +532,7 @@ async function helpNotice(notice: Extract<PortalNotice, { type: "help" }>): Prom
       paragraphs: [notice.message],
       tail: "Sent from the NIL TV Portal Help form.",
     },
-    member.email,
+    { replyTo: member.email },
   );
 }
 
@@ -543,14 +545,20 @@ async function welcomeNotice(sub: string): Promise<void> {
       : member.role === "guest"
         ? "NIL TV added you to the portal so you can see the schedule and chat with the team."
         : "You now have staff access to the NIL TV Portal.";
-  await sendAll([member.email], {
-    subject: "Your NIL TV Portal is ready",
-    heading: "Welcome in",
-    lead,
-    paragraphs: ["Sign in with your niltv.com account."],
-    button: { label: "Open the portal", path: "/" },
-    tail: "You get this because NIL TV gave your niltv.com account portal access.",
-  });
+  // The welcome is required, but it opens the stream of activity email, so
+  // it carries the same unsubscribe link: one tap stops what comes next.
+  await sendAll(
+    [member.email],
+    {
+      subject: "Your NIL TV Portal is ready",
+      heading: "Welcome in",
+      lead,
+      paragraphs: ["Sign in with your niltv.com account."],
+      button: { label: "Open the portal", path: "/" },
+      tail: "You get this because NIL TV gave your niltv.com account portal access.",
+    },
+    { unsubscribe: await unsubscribeLinks(member.sub) },
+  );
 }
 
 /**

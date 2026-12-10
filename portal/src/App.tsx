@@ -13,12 +13,16 @@ import { Portal } from "./Portal";
 import { ME_POLL_MS, qk } from "./queries";
 import { NoAccess } from "./screens/NoAccess";
 import { SignIn } from "./screens/SignIn";
+import { Unsubscribe } from "./screens/Unsubscribe";
 import { ErrorNote } from "./ui/bits";
 import { MeProvider } from "./ui/me";
 
 export function App() {
   const missing = missingConfig();
-  return missing.length > 0 ? <SetupScreen missing={missing} /> : <AuthGate />;
+  if (missing.length > 0) return <SetupScreen missing={missing} />;
+  // The email footer link works without a sign-in.
+  if (window.location.pathname.replace(/\/+$/, "") === "/unsubscribe") return <Unsubscribe />;
+  return <AuthGate />;
 }
 
 /** Shown when the env is incomplete. No request is ever fired. */

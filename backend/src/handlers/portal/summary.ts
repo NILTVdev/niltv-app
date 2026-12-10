@@ -19,12 +19,14 @@ import { GSI1, NOTIFY_DUE_GSI1PK, deskAlertKey, getDocClient } from "../../lib/d
 import { parseState, settleSummary } from "../../lib/portal/activity";
 import { waitingDeskThreads } from "../../lib/portal/conversations";
 import { isTestAddress, sendEmail } from "../../lib/portal/emails";
+import { unsubscribeLinks } from "../../lib/portal/unsubscribe";
 import { deskRecipients, getMember, getSettings } from "../../lib/portal/members";
 import {
   DAY_MS,
   DESK_ALERT_GAP_MS,
   DESK_MORNING_HOUR,
   TEAM_ZONE,
+  emailsOn,
   isQuietHour,
   localDay,
   localHour,
@@ -79,7 +81,7 @@ async function sweepSummaries(settings: PortalSettings, now: Date, result: Sweep
     const state = parseState(item);
     try {
       const member = await getMember(sub);
-      if (!settings.activityEmails || !member || member.status !== "active") {
+      if (!settings.activityEmails || !member || member.status !== "active" || !emailsOn(member)) {
         await settleSummary(sub, state.rev, { action: "drop" });
         result.dropped++;
         continue;
@@ -108,7 +110,7 @@ async function sweepSummaries(settings: PortalSettings, now: Date, result: Sweep
       }
       // Settle as sent only when SES took it. A failed send waits and the
       // next sweep tries again with whatever has piled up by then.
-      if (!(await sendEmail(member.email, summaryEmail(member, content, plan)))) {
+      if (!(await sendEmail(member.email, summaryEmail(member, content, plan), { unsubscribe: await unsubscribeLinks(member.sub) }))) {
         await settleSummary(sub, state.rev, { action: "wait", until: new Date(now.getTime() + RETRY_FAILED_MS) });
         result.failed++;
         continue;

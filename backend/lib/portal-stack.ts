@@ -15,6 +15,7 @@ import { SqsEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
 import type { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as s3 from "aws-cdk-lib/aws-s3";
+import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
 import * as sns from "aws-cdk-lib/aws-sns";
 import * as sqs from "aws-cdk-lib/aws-sqs";
 import type { Construct } from "constructs";
@@ -118,6 +119,7 @@ export class PortalStack extends Stack {
       (this.node.tryGetContext(`niltv:dashboardApiUrl:${stage}`) as string | undefined) ??
       (stage === "prod" ? "https://api.niltv.com" : "https://api-dev.niltv.com");
     const cfDomain = this.node.tryGetContext(`niltv:cfDomain:${stage}`) as string | undefined;
+    const postalAddress = (this.node.tryGetContext(`niltv:emailPostalAddress:${stage}`) as string | undefined)?.trim();
     const origins = portalOrigins(stage, this.node.tryGetContext(`niltv:portalOrigins:${stage}`) as string | undefined);
 
     const jwtAuthorizer = new HttpJwtAuthorizer(
@@ -238,9 +240,21 @@ export class PortalStack extends Stack {
         actions: ["ssm:GetParameter"],
         resources: names.map((name) => this.formatArn({ service: "ssm", resource: "parameter", resourceName: name.slice(1) })),
       });
+    // Signs unsubscribe links (lib/portal/unsubscribe.ts). Replacing it
+    // breaks every link already sent, so prod keeps it if the stack goes.
+    const unsubscribeSecret = new secretsmanager.Secret(this, "UnsubscribeSecret", {
+      secretName: `niltv-${stage}-portal-unsubscribe-key`,
+      description: "HMAC key for one-click unsubscribe links in portal activity email",
+      generateSecretString: { passwordLength: 48, excludePunctuation: true },
+      removalPolicy: stage === "prod" ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
+    });
     const emailEnv: Record<string, string> = {
       FROM_EMAIL: "portal@niltv.com",
       ...(cfDomain ? { EMAIL_LOGO_BASE: `https://${cfDomain}` } : {}),
+      UNSUBSCRIBE_SECRET_ARN: unsubscribeSecret.secretArn,
+      UNSUBSCRIBE_API_URL: this.httpApi.apiEndpoint,
+      // Footer postal line, from cdk.json context; none until one is set.
+      ...(postalAddress ? { EMAIL_POSTAL_ADDRESS: postalAddress } : {}),
     };
 
     const portalFn = (fnId: string, name: string, file: string, extraEnv: Record<string, string> = {}): NodejsFunction => {
@@ -349,6 +363,7 @@ export class PortalStack extends Stack {
     });
     notifyFn.addToRolePolicy(tablePolicy(PORTAL_LEADING_KEYS));
     notifyFn.addToRolePolicy(sesPolicy);
+    unsubscribeSecret.grantRead(notifyFn);
     notifyFn.addToRolePolicy(ssmRead(vapidPublicParam, vapidPrivateParam));
     notifyFn.addEventSource(
       // maxConcurrency keeps a burst of notices under the SES send rate.
@@ -366,6 +381,7 @@ export class PortalStack extends Stack {
     (summaryFn.node.defaultChild as lambda.CfnFunction).reservedConcurrentExecutions = 1;
     summaryFn.addToRolePolicy(tablePolicy(PORTAL_LEADING_KEYS));
     summaryFn.addToRolePolicy(sesPolicy);
+    unsubscribeSecret.grantRead(summaryFn);
     new events.Rule(this, "SummarySchedule", {
       ruleName: `niltv-${stage}-portal-summary`,
       description: "Portal summary emails and desk alerts (nothing sends while Settings has them off)",
@@ -452,6 +468,31 @@ export class PortalStack extends Stack {
       ["/v1/help", [M.POST], requestsFn],
       ["/v1/my-posts", [M.GET], postsFn],
     ];
+    // ── Unsubscribe: the one route with no sign-in ─────────────────────────
+    // Mail clients POST here from the List-Unsubscribe header, so there is no
+    // token to check; the link's HMAC is the proof. It can only set one
+    // member's notify.emails to false.
+    const unsubscribeFn = makeFn(this, "UnsubscribeFn", {
+      stage,
+      name: "portal-unsubscribe",
+      entry: join(__dirname, "..", "src", "handlers", "portal", "unsubscribe.ts"),
+      env: { TABLE_NAME: table.tableName, UNSUBSCRIBE_SECRET_ARN: unsubscribeSecret.secretArn },
+    });
+    unsubscribeFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["dynamodb:UpdateItem"],
+        resources: [table.tableArn],
+        conditions: { "ForAllValues:StringLike": { "dynamodb:LeadingKeys": PORTAL_LEADING_KEYS } },
+      }),
+    );
+    unsubscribeSecret.grantRead(unsubscribeFn);
+    this.httpApi.addRoutes({
+      path: "/v1/unsubscribe",
+      methods: [apigwv2.HttpMethod.POST],
+      integration: new HttpLambdaIntegration("UnsubscribeFnIntegration", unsubscribeFn),
+      authorizer: new apigwv2.HttpNoneAuthorizer(),
+    });
+
     const integrations = new Map<NodejsFunction, HttpLambdaIntegration>();
     for (const [path, methods, fn] of routes) {
       let integration = integrations.get(fn);
@@ -495,6 +536,7 @@ export class PortalStack extends Stack {
       ["NotifyFn", "portal-notify", notifyFn],
       ["SummaryFn", "portal-summary", summaryFn],
       ["RosterSyncFn", "portal-roster-sync", rosterSyncFn],
+      ["UnsubscribeFn", "portal-unsubscribe", unsubscribeFn],
     ] as const) {
       alarm(
         `${fnId}ErrorsAlarm`,

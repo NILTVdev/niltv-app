@@ -45,6 +45,9 @@ export const DESK_ALERT_GAP_MS = HOUR_MS;
 /** Notes kept on a pending summary (decisions, cancellations). */
 export const SUMMARY_NOTES_CAP = 10;
 
+/** Activity email is on for this member (Account switch; the unsubscribe link turns it off). */
+export const emailsOn = (member: PortalMember): boolean => member.notify.emails !== false;
+
 export function cadenceFor(member: PortalMember, topic: NotifyTopic): NotifyCadence {
   if (member.status !== "active") return "off";
   const cadence = member.notify[topic];

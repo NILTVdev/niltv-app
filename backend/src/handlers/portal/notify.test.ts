@@ -184,6 +184,29 @@ describe("message notices", () => {
     expect(m.queueSummary).not.toHaveBeenCalled();
   });
 
+  it("send no email and queue no summary for a member who unsubscribed", async () => {
+    m.getConv.mockResolvedValue(announcements);
+    m.send.mockResolvedValue(messageRow({ authorRole: "staff", important: true }));
+    m.memberSubs.mockResolvedValue(["u-a", "u-quiet"]);
+    m.getMembers.mockResolvedValue(
+      new Map([
+        ["u-a", person("u-a")],
+        ["u-quiet", person("u-quiet", { notify: { ...NotifyPrefs.parse({}), emails: false } })],
+      ]),
+    );
+    m.getMemberships.mockResolvedValue(new Map());
+    await handleNotice({ type: "message", convId: "ch-announcements", messageId: "01J", seq: 5 }, NOW);
+    expect(m.sendEmail).toHaveBeenCalledTimes(1);
+    expect(m.sendEmail.mock.calls[0]![0]).toBe("u-a@example.com");
+
+    m.sendEmail.mockClear();
+    m.send.mockResolvedValue(messageRow({ authorRole: "staff" }));
+    m.memberSubs.mockResolvedValue(["u-quiet"]);
+    await handleNotice({ type: "message", convId: "ch-announcements", messageId: "01K", seq: 6 }, NOW);
+    expect(m.sendEmail).not.toHaveBeenCalled();
+    expect(m.queueSummary).not.toHaveBeenCalled();
+  });
+
   it("ignore the important flag from anyone but staff", async () => {
     m.getConv.mockResolvedValue(announcements);
     m.send.mockResolvedValue(messageRow({ important: true }));
@@ -289,7 +312,7 @@ describe("staff work queues", () => {
     m.send.mockResolvedValue({ Item: { id: "req-1", personName: "Person u-a", body: "Fix my bio." } });
     m.deskRecipients.mockResolvedValue(["desk@example.com"]);
     await handleNotice({ type: "request.new", requestId: "req-1" }, NOW);
-    expect(m.sendEmail).toHaveBeenCalledWith("desk@example.com", expect.objectContaining({ subject: "Page change request from Person u-a" }));
+    expect(m.sendEmail).toHaveBeenCalledWith("desk@example.com", expect.objectContaining({ subject: "Page change request from Person u-a" }), {});
   });
 
   it("throw when a page change request email fails, after trying every address", async () => {

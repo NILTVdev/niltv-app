@@ -168,6 +168,12 @@ const NotifyPrefsShape = z.object({
   postings: NotifyCadence.default("daily"),
   /** push notifications show the first line of the message */
   previews: z.boolean().default(true),
+  /**
+   * Activity email (summaries, important announcements, urgent schedule
+   * changes). Off stops every one of them and leaves push alone. The
+   * unsubscribe link in those emails turns this off without a sign-in.
+   */
+  emails: z.boolean().default(true),
 });
 
 /** Rows saved before cadences held one on/off flag per kind of email. */
@@ -195,6 +201,14 @@ export function upgradeNotifyPrefs(value: unknown): unknown {
 }
 
 export const NotifyPrefs = z.preprocess(upgradeNotifyPrefs, NotifyPrefsShape);
+
+/**
+ * POST /v1/unsubscribe?u={sub}&t={token}: no sign-in. The token is an HMAC of
+ * the sub, so only the emailed link works. Mail clients' one-click POST sends
+ * a form body (RFC 8058), which the route ignores; the query carries both.
+ */
+export const UnsubscribeResponse = z.object({ ok: z.literal(true) });
+export type UnsubscribeResponse = z.infer<typeof UnsubscribeResponse>;
 export type NotifyPrefs = z.infer<typeof NotifyPrefsShape>;
 
 /** PATCH /v1/me: change some topics, keep the rest. */

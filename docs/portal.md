@@ -232,6 +232,18 @@ Rules:
   staff member who posted it, page change requests to Athlete support, Help
   to the support address (reply-to the sender), and the welcome and invite emails (their
   own switch).
+- Unsubscribe: `notify.emails` (Account: Email me) stops every activity
+  email for one member: summaries, important announcements and urgent
+  schedule changes. Push is untouched. Those emails, and the welcome, carry
+  `List-Unsubscribe` and `List-Unsubscribe-Post` headers pointing at
+  `POST /v1/unsubscribe?u={sub}&t={token}`, the one route with no sign-in
+  (Gmail and Apple Mail POST it from their own Unsubscribe button). The
+  token is an HMAC of the sub with the `niltv-{stage}-portal-unsubscribe-key`
+  secret (`lib/portal/unsubscribe.ts`). The footer link opens
+  `/unsubscribe` in the portal, which asks first, so link scanners change
+  nothing. Help, page requests, invites and staff email have no unsubscribe.
+  Context `niltv:emailPostalAddress:{stage}` in `backend/cdk.json` adds a
+  postal address line to the footer; unset, there is none.
 - Reserved test domains (`.invalid`, `.test`, `.example`) are never emailed.
   A skipped test address counts as done, not as a failure.
 
