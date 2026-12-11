@@ -171,12 +171,23 @@ export const handler: APIGatewayProxyHandlerV2WithJWTAuthorizer = async (event) 
           err !== null &&
           (err as { name?: string }).name === "TransactionCanceledException"
         ) {
-          const stillExists = await db.send(
-            new GetCommand({ TableName: table, Key: userKey(sub), ProjectionExpression: "PK" }),
+          const currentAfterConflict = await db.send(
+            new GetCommand({
+              TableName: table,
+              Key: userKey(sub),
+              ProjectionExpression: "#email",
+              ExpressionAttributeNames: { "#email": "email" },
+            }),
           );
-          if (!stillExists.Item) return notFound();
+          if (!currentAfterConflict.Item) return notFound();
+          const currentEmail =
+            typeof currentAfterConflict.Item["email"] === "string"
+              ? currentAfterConflict.Item["email"].trim().toLowerCase()
+              : "";
+          if (currentEmail !== normalizedEmail) throw err;
+        } else {
+          throw err;
         }
-        throw err;
       }
     }
   }

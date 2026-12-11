@@ -20,6 +20,7 @@ type EmailStep = "edit" | "verify" | "sync";
 
 export function AccountSecuritySettings({ email }: { email: string }) {
   const t = useTheme();
+  const sessionEmail = useAuthStore((state) => state.email);
   const syncVerifiedEmail = useSyncVerifiedEmail();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -93,18 +94,19 @@ export function AccountSecuritySettings({ email }: { email: string }) {
     }
   }
 
-  async function syncEmailAfterVerification() {
+  async function syncEmailAfterVerification(expectedEmail = pendingEmail || undefined) {
     setChangingEmail(true);
     setEmailMessage("");
     setEmailError(false);
     try {
       const identity = await refreshAuthenticatedSession();
-      if (identity.email.trim().toLowerCase() !== pendingEmail) {
+      const verifiedEmail = identity.email.trim().toLowerCase();
+      if (!verifiedEmail || (expectedEmail && verifiedEmail !== expectedEmail)) {
         throw new Error("The verified address has not appeared in the account session yet.");
       }
 
       const updatedMe = await syncVerifiedEmail.mutateAsync();
-      if (updatedMe.email.trim().toLowerCase() !== pendingEmail) {
+      if (updatedMe.email.trim().toLowerCase() !== verifiedEmail) {
         throw new Error("The verified address has not appeared in the account record yet.");
       }
 
@@ -245,6 +247,22 @@ export function AccountSecuritySettings({ email }: { email: string }) {
           Current email: {email || "Unavailable"}. We will send a verification code to the new
           address; your current email stays active until verification succeeds.
         </Text>
+        {emailStep === "edit" &&
+        sessionEmail?.trim().toLowerCase() !== email.trim().toLowerCase() ? (
+          <View style={styles.section}>
+            <Text style={[styles.description, { color: t.subtext }]}>
+              Your signed-in email is different from the address saved to your NILTV account.
+              If you already verified this change, sync it here.
+            </Text>
+            <GoldButton
+              label="Sync verified email"
+              onPress={() =>
+                void syncEmailAfterVerification(sessionEmail?.trim().toLowerCase())
+              }
+              busy={changingEmail}
+            />
+          </View>
+        ) : null}
         {emailStep === "edit" ? (
           <>
             <TextInput

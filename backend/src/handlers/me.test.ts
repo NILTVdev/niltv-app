@@ -549,4 +549,37 @@ describe("PUT /v1/me/email handler", () => {
     expect(res.statusCode).toBe(404);
     expect(sendMock).toHaveBeenCalledTimes(3);
   });
+
+  it("treats a concurrent sync that already applied the verified email as success", async () => {
+    sendMock
+      .mockResolvedValueOnce({ Item: { email: "old@example.com" } })
+      .mockRejectedValueOnce(Object.assign(new Error("concurrent update"), {
+        name: "TransactionCanceledException",
+      }))
+      .mockResolvedValueOnce({ Item: { email: "new@example.com" } })
+      .mockResolvedValueOnce({
+        Items: [
+          { ...partitionRows[0], email: "new@example.com" },
+          ...partitionRows.slice(1),
+        ],
+      });
+
+    const res = await invoke(verifiedEmailEvent());
+
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body ?? "").email).toBe("new@example.com");
+    expect(sendMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("does not mask a cancelled transaction when the row still has a different email", async () => {
+    sendMock
+      .mockResolvedValueOnce({ Item: { email: "old@example.com" } })
+      .mockRejectedValueOnce(Object.assign(new Error("conflicting change"), {
+        name: "TransactionCanceledException",
+      }))
+      .mockResolvedValueOnce({ Item: { email: "other@example.com" } });
+
+    await expect(invoke(verifiedEmailEvent())).rejects.toThrow("conflicting change");
+    expect(sendMock).toHaveBeenCalledTimes(3);
+  });
 });
