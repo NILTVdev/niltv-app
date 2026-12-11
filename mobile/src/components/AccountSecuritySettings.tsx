@@ -163,11 +163,15 @@ export function AccountSecuritySettings({ email }: { email: string }) {
     <View style={[styles.card, { borderColor: t.line, backgroundColor: t.surface }]}>
       <View style={styles.heading}>
         <Ionicons name="lock-closed-outline" size={18} color={t.accent} />
-        <Text style={[styles.title, { color: t.text }]}>Account and security</Text>
+        <Text accessibilityRole="header" style={[styles.title, { color: t.text }]}>
+          Account and security
+        </Text>
       </View>
 
       <View style={styles.section}>
-        <Text style={[styles.sectionTitle, { color: t.text }]}>Change password</Text>
+        <Text accessibilityRole="header" style={[styles.sectionTitle, { color: t.text }]}>
+          Change password
+        </Text>
         <Text style={[styles.description, { color: t.subtext }]}>
           Use your current password and choose a new password with at least 8 characters, including
           uppercase, lowercase, and a number.
@@ -234,7 +238,9 @@ export function AccountSecuritySettings({ email }: { email: string }) {
       </View>
 
       <View style={[styles.section, styles.emailSection, { borderTopColor: t.line }]}>
-        <Text style={[styles.sectionTitle, { color: t.text }]}>Email address</Text>
+        <Text accessibilityRole="header" style={[styles.sectionTitle, { color: t.text }]}>
+          Email address
+        </Text>
         <Text style={[styles.description, { color: t.subtext }]}>
           Current email: {email || "Unavailable"}. We will send a verification code to the new
           address; your current email stays active until verification succeeds.
