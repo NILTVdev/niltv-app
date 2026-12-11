@@ -448,3 +448,105 @@ describe("PUT /v1/me/appearance handler", () => {
     expect(sendMock).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("PUT /v1/me/email handler", () => {
+  beforeEach(() => {
+    sendMock.mockReset();
+    process.env.TABLE_NAME = "niltv-test";
+    delete process.env.ORIGIN_VERIFY_SECRET;
+  });
+
+  const verifiedEmailEvent = (claims: Record<string, unknown> = {}) => ({
+    requestContext: {
+      authorizer: {
+        jwt: {
+          claims: { sub: "u-1", email: "new@example.com", email_verified: true, ...claims },
+        },
+      },
+      http: { method: "PUT", path: "/v1/me/email" },
+    },
+  });
+
+  it("syncs Cognito's verified address and removes the old newsletter subscription atomically", async () => {
+    sendMock
+      .mockResolvedValueOnce({ Item: { email: "old@example.com" } })
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({
+        Items: [
+          { ...partitionRows[0], email: "new@example.com" },
+          ...partitionRows.slice(1),
+        ],
+      });
+
+    const res = await invoke(verifiedEmailEvent({ email: "New@Example.com" }));
+
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body ?? "")).toMatchObject({
+      userId: "u-1",
+      email: "new@example.com",
+    });
+    expect(sendMock).toHaveBeenCalledTimes(3);
+
+    const transaction = (sendMock.mock.calls[1]?.[0] as { input: Record<string, unknown> }).input;
+    expect(transaction["TransactItems"]).toEqual([
+      {
+        Update: expect.objectContaining({
+          TableName: "niltv-test",
+          Key: { PK: "USER#u-1", SK: "META" },
+          ConditionExpression: "attribute_exists(PK) AND #email = :previousEmail",
+          UpdateExpression: "SET #email = :email",
+          ExpressionAttributeNames: { "#email": "email" },
+          ExpressionAttributeValues: {
+            ":email": "new@example.com",
+            ":previousEmail": "old@example.com",
+          },
+        }),
+      },
+      {
+        Delete: {
+          TableName: "niltv-test",
+          Key: { PK: "SUB#old@example.com", SK: "META" },
+        },
+      },
+    ]);
+
+    const query = (sendMock.mock.calls[2]?.[0] as { input: Record<string, unknown> }).input;
+    expect(query["ConsistentRead"]).toBe(true);
+  });
+
+  it("rejects an unverified or malformed email claim without writing", async () => {
+    for (const claims of [
+      { email_verified: false },
+      { email_verified: "false" },
+      { email: "not-an-email", email_verified: true },
+      { email: undefined, email_verified: true },
+    ]) {
+      const res = await invoke(verifiedEmailEvent(claims));
+      expect(res.statusCode).toBe(400);
+    }
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  it("returns 404 when the account row no longer exists", async () => {
+    sendMock.mockResolvedValueOnce({});
+
+    const res = await invoke(verifiedEmailEvent());
+
+    expect(res.statusCode).toBe(404);
+    expect(sendMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns 404 if the account is removed during the sync transaction", async () => {
+    sendMock
+      .mockResolvedValueOnce({ Item: { email: "old@example.com" } })
+      .mockRejectedValueOnce(Object.assign(new Error("transaction cancelled"), {
+        name: "TransactionCanceledException",
+      }))
+      .mockResolvedValueOnce({});
+
+    const res = await invoke(verifiedEmailEvent());
+
+    expect(res.statusCode).toBe(404);
+    expect(sendMock).toHaveBeenCalledTimes(3);
+  });
+});
