@@ -27,6 +27,7 @@ import { track } from "@/telemetry";
 
 import { request, type Schema } from "./client";
 import { queryKeys } from "./keys";
+import { mergeMeResponse, restoreMeMembership } from "./meCache";
 
 export { queryKeys };
 
@@ -193,7 +194,9 @@ export function useUpdateDisplayName() {
     mutationFn: (body: MeUpdateRequest) =>
       request("/v1/me", MeResponse, { method: "PATCH", body, auth: true }),
     onSuccess: (updatedMe) => {
-      qc.setQueryData<MeResponse>(queryKeys.me, updatedMe);
+      qc.setQueryData<MeResponse>(queryKeys.me, (current) =>
+        mergeMeResponse(current, updatedMe, { displayName: updatedMe.displayName }),
+      );
     },
   });
 }
@@ -205,7 +208,9 @@ export function useUpdateAppearance() {
     mutationFn: (body: MeAppearancePutRequest) =>
       request("/v1/me/appearance", MeResponse, { method: "PUT", body, auth: true }),
     onSuccess: (updatedMe) => {
-      qc.setQueryData<MeResponse>(queryKeys.me, updatedMe);
+      qc.setQueryData<MeResponse>(queryKeys.me, (current) =>
+        mergeMeResponse(current, updatedMe, { appearance: updatedMe.appearance }),
+      );
     },
   });
 }
@@ -217,7 +222,9 @@ export function useUpdateFavorites() {
     mutationFn: (body: MeFavoritesPutRequest) =>
       request("/v1/me/favorites", MeResponse, { method: "PUT", body, auth: true }),
     onSuccess: (updatedMe) => {
-      qc.setQueryData<MeResponse>(queryKeys.me, updatedMe);
+      qc.setQueryData<MeResponse>(queryKeys.me, (current) =>
+        mergeMeResponse(current, updatedMe, { favorites: updatedMe.favorites }),
+      );
     },
   });
 }
@@ -233,7 +240,11 @@ export function useSetNotificationPreferences() {
         auth: true,
       }),
     onSuccess: (updatedMe) => {
-      qc.setQueryData<MeResponse>(queryKeys.me, updatedMe);
+      qc.setQueryData<MeResponse>(queryKeys.me, (current) =>
+        mergeMeResponse(current, updatedMe, {
+          notificationPreferences: updatedMe.notificationPreferences,
+        }),
+      );
     },
   });
 }
@@ -244,7 +255,9 @@ export function useSyncVerifiedEmail() {
   return useMutation({
     mutationFn: () => request("/v1/me/email", MeResponse, { method: "PUT", auth: true }),
     onSuccess: (updatedMe) => {
-      qc.setQueryData<MeResponse>(queryKeys.me, updatedMe);
+      qc.setQueryData<MeResponse>(queryKeys.me, (current) =>
+        mergeMeResponse(current, updatedMe, { email: updatedMe.email }),
+      );
     },
   });
 }
@@ -268,10 +281,14 @@ function useFollowMutation(followed: boolean) {
           : previous.follows.filter((id) => id !== athleteId);
         qc.setQueryData<MeResponse>(queryKeys.me, { ...previous, follows });
       }
-      return { previous };
+      return { previouslyFollowed: previous?.follows.includes(athleteId) };
     },
-    onError: (_error, _athleteId, context) => {
-      if (context?.previous) qc.setQueryData(queryKeys.me, context.previous);
+    onError: (_error, athleteId, context) => {
+      const previouslyFollowed = context?.previouslyFollowed;
+      if (previouslyFollowed === undefined) return;
+      qc.setQueryData<MeResponse>(queryKeys.me, (current) =>
+        restoreMeMembership(current, "follows", athleteId, previouslyFollowed),
+      );
     },
     onSuccess: (_data, athleteId) => track(followed ? "follow" : "unfollow", { athleteId }),
     onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.me }),
@@ -328,10 +345,15 @@ function useLikeMutation(liked: boolean) {
           likes: Math.max(0, previousDetail.likes + (liked ? 1 : -1)),
         });
       }
-      return { previousMe, previousDetail };
+      return { wasLiked, previousDetail };
     },
     onError: (_error, contentId, context) => {
-      if (context?.previousMe) qc.setQueryData(queryKeys.me, context.previousMe);
+      const wasLiked = context?.wasLiked;
+      if (wasLiked !== undefined) {
+        qc.setQueryData<MeResponse>(queryKeys.me, (current) =>
+          restoreMeMembership(current, "likes", contentId, wasLiked),
+        );
+      }
       if (context?.previousDetail) {
         qc.setQueryData(queryKeys.content(contentId), context.previousDetail);
       }
@@ -391,10 +413,15 @@ export function useSetNotificationFollows() {
       if (previous) {
         qc.setQueryData<MeResponse>(queryKeys.me, { ...previous, notificationFollows: follows });
       }
-      return { previous };
+      return { previousFollows: previous?.notificationFollows };
     },
     onError: (_error, _follows, context) => {
-      if (context?.previous) qc.setQueryData(queryKeys.me, context.previous);
+      const previousFollows = context?.previousFollows;
+      if (previousFollows !== undefined) {
+        qc.setQueryData<MeResponse>(queryKeys.me, (current) =>
+          current ? { ...current, notificationFollows: previousFollows } : current,
+        );
+      }
     },
     onSuccess: (_data, follows) => track("notif_follows_set", { count: follows.length }),
     onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.me }),
@@ -411,10 +438,15 @@ export function useSetPushEnabled() {
       await qc.cancelQueries({ queryKey: queryKeys.me });
       const previous = qc.getQueryData<MeResponse>(queryKeys.me);
       if (previous) qc.setQueryData<MeResponse>(queryKeys.me, { ...previous, pushEnabled: enabled });
-      return { previous };
+      return { previousPushEnabled: previous?.pushEnabled };
     },
     onError: (_error, _enabled, context) => {
-      if (context?.previous) qc.setQueryData(queryKeys.me, context.previous);
+      const previousPushEnabled = context?.previousPushEnabled;
+      if (previousPushEnabled !== undefined) {
+        qc.setQueryData<MeResponse>(queryKeys.me, (current) =>
+          current ? { ...current, pushEnabled: previousPushEnabled } : current,
+        );
+      }
     },
     onSuccess: (_data, enabled) => track("push_toggle", { enabled }),
     onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.me }),
