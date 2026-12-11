@@ -13,6 +13,7 @@ import {
   type MeAppearancePutRequest,
   MeResponse,
   type MeFavoritesPutRequest,
+  NotificationPreferencesPutRequest,
   type MeUpdateRequest,
   type NewsletterRequest,
   type NotificationFollow,
@@ -215,6 +216,22 @@ export function useUpdateFavorites() {
   return useMutation({
     mutationFn: (body: MeFavoritesPutRequest) =>
       request("/v1/me/favorites", MeResponse, { method: "PUT", body, auth: true }),
+    onSuccess: (updatedMe) => {
+      qc.setQueryData<MeResponse>(queryKeys.me, updatedMe);
+    },
+  });
+}
+
+/** PUT /v1/me/notification-preferences — replace the fan's category choices. */
+export function useSetNotificationPreferences() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: NotificationPreferencesPutRequest) =>
+      request("/v1/me/notification-preferences", MeResponse, {
+        method: "PUT",
+        body: NotificationPreferencesPutRequest.parse(body),
+        auth: true,
+      }),
     onSuccess: (updatedMe) => {
       qc.setQueryData<MeResponse>(queryKeys.me, updatedMe);
     },
