@@ -49,6 +49,10 @@ describe("push audience resolution (design §6.4/§7)", () => {
     process.env.TABLE_NAME = "niltv-test";
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("listTargetUserIds parses userIds off the TARGET partition", async () => {
     sendMock.mockResolvedValueOnce({
       Items: [{ GSI1SK: "USER#u-1" }, { GSI1SK: "USER#u-2" }],
@@ -184,6 +188,56 @@ describe("push audience resolution (design §6.4/§7)", () => {
     expect(
       await devicesForUsers(new Set(["u-malformed"]), "newVideosFromFollowedTargets"),
     ).toHaveLength(1);
+  });
+
+  it("retries unprocessed user preference keys instead of dropping recipients", async () => {
+    sendMock
+      .mockResolvedValueOnce({
+        Items: [deviceRow("u-1", "tok-1"), deviceRow("u-2", "tok-2")],
+      })
+      .mockResolvedValueOnce({
+        Responses: { "niltv-test": [userRow("u-1", true)] },
+        UnprocessedKeys: {
+          "niltv-test": { Keys: [{ PK: "USER#u-2", SK: "META" }] },
+        },
+      })
+      .mockResolvedValueOnce({
+        Responses: { "niltv-test": [userRow("u-2", true)] },
+      });
+
+    vi.useFakeTimers();
+    const pending = allDevices("competitionsAndVoting");
+    await vi.advanceTimersByTimeAsync(50);
+
+    await expect(pending).resolves.toEqual([
+      { userId: "u-1", expoPushToken: "tok-1" },
+      { userId: "u-2", expoPushToken: "tok-2" },
+    ]);
+    const retry = (sendMock.mock.calls[2]?.[0] as { input: Record<string, any> }).input;
+    expect(retry["RequestItems"]["niltv-test"]["Keys"]).toEqual([
+      { PK: "USER#u-2", SK: "META" },
+    ]);
+  });
+
+  it("throws when DynamoDB keeps returning unprocessed user keys", async () => {
+    sendMock
+      .mockResolvedValueOnce({ Items: [deviceRow("u-1", "tok-1")] })
+      .mockImplementation(() =>
+        Promise.resolve({
+          Responses: { "niltv-test": [] },
+          UnprocessedKeys: {
+            "niltv-test": { Keys: [{ PK: "USER#u-1", SK: "META" }] },
+          },
+        }),
+      );
+
+    vi.useFakeTimers();
+    const pending = allDevices("competitionsAndVoting");
+    const rejection = expect(pending).rejects.toThrow(/unprocessed after 5 attempts/);
+    await vi.runAllTimersAsync();
+
+    await rejection;
+    expect(sendMock).toHaveBeenCalledTimes(6);
   });
 });
 
