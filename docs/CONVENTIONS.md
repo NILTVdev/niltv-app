@@ -61,6 +61,11 @@ the system design document (a maintainer document; design §-references below po
   only on the Lite plan). Every authorization check **fails closed**: a missing
   `custom:is18plus`/`custom:role` claim is a deny, never a default-allow.
 - The Cognito app client must never gain write access to `custom:role`.
+- Email changes are verified through Cognito before the app calls
+  `PUT /v1/me/email`. That bodyless endpoint trusts only the verified `email`
+  claim in the caller's ID token, updates the USER META row, and removes any
+  newsletter subscription attached to the previous address. Changing an
+  address does not transfer newsletter consent; the user must subscribe again.
 
 ## School naming
 
