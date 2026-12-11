@@ -13,6 +13,8 @@ import {
   MeFavorites,
   MeResponse,
   NotificationFollow,
+  TAGGABLE_SPORTS,
+  TimelessCategory,
 } from "@niltv/types";
 import { FOLLOW_SK_PREFIX, LIKE_SK_PREFIX, NOTIF_SK_PREFIX, VOTE_SK_PREFIX } from "./db";
 
@@ -193,6 +195,34 @@ export function directoryChips(profiles: Item[], ambassadorsOnly: boolean): Athl
 }
 
 /**
+ * The tag lists a ContentCard carries, read leniently from a content row:
+ * values outside the current vocabularies are dropped (so a stale tag can't
+ * fail a whole rail), duplicates go, and a row tagged before the lists
+ * existed falls back to its single `sport` / `school`. Empty lists are left
+ * out, so the card has the key only when there is something in it.
+ */
+export function contentCardTags(row: Item): Pick<ContentCard, "categories" | "sports" | "schools"> {
+  const list = (value: unknown): string[] =>
+    Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && v.trim().length > 0) : [];
+  const single = (value: unknown): string[] => (typeof value === "string" && value.trim().length > 0 ? [value] : []);
+  const unique = <T extends string>(values: T[]): T[] => [...new Set(values)];
+  const isSport = (v: string): v is (typeof TAGGABLE_SPORTS)[number] => (TAGGABLE_SPORTS as readonly string[]).includes(v);
+  const isCategory = (v: string): v is TimelessCategory => TimelessCategory.safeParse(v).success;
+
+  const categories = unique(list(row["categories"]).filter(isCategory));
+  const sportValues = list(row["sports"]);
+  const sports = unique((sportValues.length > 0 ? sportValues : single(row["sport"])).filter(isSport));
+  const schoolValues = list(row["schools"]);
+  const schools = unique((schoolValues.length > 0 ? schoolValues : single(row["school"])).map((s) => s.trim()));
+
+  return {
+    ...(categories.length > 0 ? { categories } : {}),
+    ...(sports.length > 0 ? { sports } : {}),
+    ...(schools.length > 0 ? { schools } : {}),
+  };
+}
+
+/**
  * ContentCard from a raw content item plus its channel/creator lookups
  * (spec §5.3 attribution: a clip belongs to a channel AND credits a creator).
  * Undefined when a lookup is missing — one broken card must never 500 a rail.
@@ -205,8 +235,10 @@ export function toContentCard(
   const channel = channelsById.get(String(item["channelId"]));
   const creator = profilesById.get(String(item["athleteId"]));
   if (!channel || !creator) return undefined;
+  const { categories: _categories, sports: _sports, schools: _schools, ...rest } = item;
   return ContentCard.parse({
-    ...item,
+    ...rest,
+    ...contentCardTags(item),
     channelName: channel["name"],
     creatorId: creator["id"],
     creatorName: creator["name"],

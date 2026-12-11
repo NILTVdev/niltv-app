@@ -10,6 +10,7 @@ import {
   rotateByMinute,
   selectHero,
   sortEvents,
+  toContentCard,
 } from "./shape";
 
 /* ── fixtures ─────────────────────────────────────────────────────────────── */
@@ -360,5 +361,64 @@ describe("directoryChips (/v1/profiles)", () => {
     const chip = directoryChips(rows, false)[0] as Record<string, unknown>;
     expect(chip["PK"]).toBeUndefined();
     expect(chip["GSI1PK"]).toBeUndefined();
+  });
+});
+
+describe("toContentCard tags (categories, sports, schools)", () => {
+  const channels = new Map([["ch-duke", { id: "ch-duke", name: "Duke" }]]);
+  const profiles = new Map([["ath-1", { id: "ath-1", name: "Sam Rivera", ambassadorStatus: "none" }]]);
+  const row = (extra: Record<string, unknown>) => ({
+    PK: "CONTENT#c1",
+    SK: "META",
+    id: "c1",
+    title: "Media day",
+    channelId: "ch-duke",
+    athleteId: "ath-1",
+    ...extra,
+  });
+  const card = (extra: Record<string, unknown>) => toContentCard(row(extra), channels, profiles);
+
+  it("carries every tag list from a tagged row, in order", () => {
+    const out = card({
+      categories: ["BTS", "Comedy"],
+      sports: ["soccer", "basketball"],
+      schools: ["Duke", "UNC"],
+    });
+    expect(out?.categories).toEqual(["BTS", "Comedy"]);
+    expect(out?.sports).toEqual(["soccer", "basketball"]);
+    expect(out?.schools).toEqual(["Duke", "UNC"]);
+  });
+
+  it("drops stale values and duplicates instead of failing the card", () => {
+    const out = card({
+      categories: ["Comedy", "Retired Category", "Comedy", 7],
+      sports: ["soccer", "quidditch", "none-visible", "multi-sport", "soccer"],
+      schools: ["Duke", " ", "Duke", null],
+    });
+    expect(out?.categories).toEqual(["Comedy"]);
+    expect(out?.sports).toEqual(["soccer"]);
+    expect(out?.schools).toEqual(["Duke"]);
+  });
+
+  it("falls back to the single sport and school on rows tagged before the lists", () => {
+    const out = card({ sport: "lacrosse", school: "Duke" });
+    expect(out?.sports).toEqual(["lacrosse"]);
+    expect(out?.schools).toEqual(["Duke"]);
+    expect(out?.categories).toBeUndefined();
+  });
+
+  it("leaves the keys out when there is nothing to show", () => {
+    const out = card({ sport: "none-visible", categories: [], sports: [], schools: [] }) as Record<string, unknown>;
+    expect(out).toBeDefined();
+    expect("categories" in out).toBe(false);
+    expect("sports" in out).toBe(false);
+    expect("schools" in out).toBe(false);
+  });
+
+  it("keeps a malformed tag field from failing the card", () => {
+    const out = card({ categories: "Comedy", sports: { primary: "soccer" }, schools: 3, sport: "soccer" });
+    expect(out?.categories).toBeUndefined();
+    expect(out?.sports).toEqual(["soccer"]);
+    expect(out?.schools).toBeUndefined();
   });
 });
