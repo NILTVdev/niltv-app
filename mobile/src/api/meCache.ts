@@ -6,17 +6,19 @@ export function mergeMeResponse(
   current: MeResponse | undefined,
   updated: MeResponse,
   patch: Partial<MeResponse>,
-): MeResponse {
-  return current ? { ...current, ...patch } : updated;
+): MeResponse | undefined {
+  if (!current || current.userId !== updated.userId) return current;
+  return { ...current, ...patch };
 }
 
 export function restoreMeMembership(
   current: MeResponse | undefined,
+  expectedUserId: string,
   field: MembershipField,
   id: string,
   wasMember: boolean,
 ): MeResponse | undefined {
-  if (!current) return current;
+  if (!current || current.userId !== expectedUserId) return current;
   const values = current[field];
   const restored = wasMember
     ? values.includes(id)

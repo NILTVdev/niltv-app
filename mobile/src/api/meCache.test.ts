@@ -41,15 +41,32 @@ describe("concurrent account cache updates", () => {
   it("restores only the failed optimistic membership and keeps newer account fields", () => {
     const current = { ...me, email: "new@example.com", follows: ["athlete-1", "athlete-2"] };
 
-    expect(restoreMeMembership(current, "follows", "athlete-2", false)).toMatchObject({
+    expect(restoreMeMembership(current, me.userId, "follows", "athlete-2", false)).toMatchObject({
       email: "new@example.com",
       follows: ["athlete-1"],
       likes: ["content-1"],
     });
   });
 
-  it("uses the full response when the me cache is empty", () => {
+  it("does not recreate a removed account cache from a late mutation response", () => {
     const response = { ...me, email: "new@example.com" };
-    expect(mergeMeResponse(undefined, response, { email: response.email })).toBe(response);
+    expect(mergeMeResponse(undefined, response, { email: response.email })).toBeUndefined();
+  });
+
+  it("does not apply a late response from another account to the current cache", () => {
+    const anotherAccount = { ...me, userId: "user-2", email: "other@example.com" };
+    const staleResponse = { ...me, appearance: "dark" as const };
+
+    expect(
+      mergeMeResponse(anotherAccount, staleResponse, { appearance: staleResponse.appearance }),
+    ).toBe(anotherAccount);
+  });
+
+  it("does not roll back one account's optimistic update into another account", () => {
+    const anotherAccount = { ...me, userId: "user-2", follows: ["athlete-2"] };
+
+    expect(
+      restoreMeMembership(anotherAccount, me.userId, "follows", "athlete-1", true),
+    ).toBe(anotherAccount);
   });
 });

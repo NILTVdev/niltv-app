@@ -271,9 +271,14 @@ function useFollowMutation(followed: boolean) {
         auth: true,
       }),
     onMutate: async (athleteId: string) => {
+      const expectedUserId = qc.getQueryData<MeResponse>(queryKeys.me)?.userId;
       await qc.cancelQueries({ queryKey: queryKeys.me });
       const previous = qc.getQueryData<MeResponse>(queryKeys.me);
-      if (previous) {
+      const previouslyFollowed =
+        previous && previous.userId === expectedUserId
+          ? previous.follows.includes(athleteId)
+          : undefined;
+      if (previous && previouslyFollowed !== undefined) {
         const follows = followed
           ? previous.follows.includes(athleteId)
             ? previous.follows
@@ -281,13 +286,14 @@ function useFollowMutation(followed: boolean) {
           : previous.follows.filter((id) => id !== athleteId);
         qc.setQueryData<MeResponse>(queryKeys.me, { ...previous, follows });
       }
-      return { previouslyFollowed: previous?.follows.includes(athleteId) };
+      return { previouslyFollowed, userId: expectedUserId };
     },
     onError: (_error, athleteId, context) => {
       const previouslyFollowed = context?.previouslyFollowed;
-      if (previouslyFollowed === undefined) return;
+      const userId = context?.userId;
+      if (previouslyFollowed === undefined || !userId) return;
       qc.setQueryData<MeResponse>(queryKeys.me, (current) =>
-        restoreMeMembership(current, "follows", athleteId, previouslyFollowed),
+        restoreMeMembership(current, userId, "follows", athleteId, previouslyFollowed),
       );
     },
     onSuccess: (_data, athleteId) => track(followed ? "follow" : "unfollow", { athleteId }),
@@ -321,16 +327,20 @@ function useLikeMutation(liked: boolean) {
         auth: true,
       }),
     onMutate: async (contentId: string) => {
+      const expectedUserId = qc.getQueryData<MeResponse>(queryKeys.me)?.userId;
       await qc.cancelQueries({ queryKey: queryKeys.me });
       const previousMe = qc.getQueryData<MeResponse>(queryKeys.me);
+      const wasLiked =
+        previousMe && previousMe.userId === expectedUserId
+          ? previousMe.likes.includes(contentId)
+          : undefined;
       const previousDetail = qc.getQueryData<ContentDetailResponse>(queryKeys.content(contentId));
       // Cancel a detail refetch only when a copy is cached. Cancelling the
       // first fetch (a tap before the detail arrived) leaves the query idle
       // with no data and no playback url, and nothing restarts it.
       if (previousDetail) await qc.cancelQueries({ queryKey: queryKeys.content(contentId) });
 
-      const wasLiked = previousMe?.likes.includes(contentId) ?? false;
-      if (previousMe) {
+      if (previousMe && wasLiked !== undefined) {
         const likes = liked
           ? wasLiked
             ? previousMe.likes
@@ -339,19 +349,20 @@ function useLikeMutation(liked: boolean) {
         qc.setQueryData<MeResponse>(queryKeys.me, { ...previousMe, likes });
       }
       // Only move the display count when the state actually flips (idempotent taps).
-      if (previousDetail && wasLiked !== liked) {
+      if (previousDetail && (wasLiked ?? false) !== liked) {
         qc.setQueryData<ContentDetailResponse>(queryKeys.content(contentId), {
           ...previousDetail,
           likes: Math.max(0, previousDetail.likes + (liked ? 1 : -1)),
         });
       }
-      return { wasLiked, previousDetail };
+      return { wasLiked, previousDetail, userId: expectedUserId };
     },
     onError: (_error, contentId, context) => {
       const wasLiked = context?.wasLiked;
-      if (wasLiked !== undefined) {
+      const userId = context?.userId;
+      if (wasLiked !== undefined && userId) {
         qc.setQueryData<MeResponse>(queryKeys.me, (current) =>
-          restoreMeMembership(current, "likes", contentId, wasLiked),
+          restoreMeMembership(current, userId, "likes", contentId, wasLiked),
         );
       }
       if (context?.previousDetail) {
@@ -408,19 +419,26 @@ export function useSetNotificationFollows() {
         auth: true,
       }),
     onMutate: async (follows) => {
+      const expectedUserId = qc.getQueryData<MeResponse>(queryKeys.me)?.userId;
       await qc.cancelQueries({ queryKey: queryKeys.me });
       const previous = qc.getQueryData<MeResponse>(queryKeys.me);
-      if (previous) {
+      if (previous && previous.userId === expectedUserId) {
         qc.setQueryData<MeResponse>(queryKeys.me, { ...previous, notificationFollows: follows });
       }
-      return { previousFollows: previous?.notificationFollows };
+      return {
+        previousFollows:
+          previous && previous.userId === expectedUserId ? previous.notificationFollows : undefined,
+        userId: expectedUserId,
+      };
     },
     onError: (_error, _follows, context) => {
       const previousFollows = context?.previousFollows;
-      if (previousFollows !== undefined) {
-        qc.setQueryData<MeResponse>(queryKeys.me, (current) =>
-          current ? { ...current, notificationFollows: previousFollows } : current,
-        );
+      const userId = context?.userId;
+      if (previousFollows !== undefined && userId) {
+        qc.setQueryData<MeResponse>(queryKeys.me, (current) => {
+          if (!current || current.userId !== userId) return current;
+          return mergeMeResponse(current, current, { notificationFollows: previousFollows });
+        });
       }
     },
     onSuccess: (_data, follows) => track("notif_follows_set", { count: follows.length }),
@@ -435,17 +453,26 @@ export function useSetPushEnabled() {
     mutationFn: (enabled: boolean) =>
       request("/v1/me/push", AckResponse, { method: "PUT", body: { enabled }, auth: true }),
     onMutate: async (enabled) => {
+      const expectedUserId = qc.getQueryData<MeResponse>(queryKeys.me)?.userId;
       await qc.cancelQueries({ queryKey: queryKeys.me });
       const previous = qc.getQueryData<MeResponse>(queryKeys.me);
-      if (previous) qc.setQueryData<MeResponse>(queryKeys.me, { ...previous, pushEnabled: enabled });
-      return { previousPushEnabled: previous?.pushEnabled };
+      if (previous && previous.userId === expectedUserId) {
+        qc.setQueryData<MeResponse>(queryKeys.me, { ...previous, pushEnabled: enabled });
+      }
+      return {
+        previousPushEnabled:
+          previous && previous.userId === expectedUserId ? previous.pushEnabled : undefined,
+        userId: expectedUserId,
+      };
     },
     onError: (_error, _enabled, context) => {
       const previousPushEnabled = context?.previousPushEnabled;
-      if (previousPushEnabled !== undefined) {
-        qc.setQueryData<MeResponse>(queryKeys.me, (current) =>
-          current ? { ...current, pushEnabled: previousPushEnabled } : current,
-        );
+      const userId = context?.userId;
+      if (previousPushEnabled !== undefined && userId) {
+        qc.setQueryData<MeResponse>(queryKeys.me, (current) => {
+          if (!current || current.userId !== userId) return current;
+          return mergeMeResponse(current, current, { pushEnabled: previousPushEnabled });
+        });
       }
     },
     onSuccess: (_data, enabled) => track("push_toggle", { enabled }),
