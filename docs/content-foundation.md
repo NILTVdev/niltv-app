@@ -226,6 +226,22 @@ The dry run prints the row count and an estimate of input and output
 tokens and dollars. Posters are fetched from the stage's CloudFront domain
 in `cdk.json`.
 
+## Tag coverage
+
+How much of the published library a tag-based "more like this" rail can
+match, and how far the backfill has reached:
+
+```
+npx tsx scripts/tag-coverage.ts --stage dev [--since 2026-10-01] [--channels 15] [--csv coverage-dev.csv]
+```
+
+It prints, as JSON, the share of clips with each match dimension (school,
+sport, content type, Timeless Category), how many carry at least one and at
+least two, where each tag came from, low-confidence tags, the review
+queue's reasons, and counts by publish month and by channel. `none-visible`
+and `other` are labels, not match signal, so they are counted apart. The CSV
+has one row per clip with its dimensions and review reasons.
+
 ## Vocabularies
 
 `Sport`, `ContentType`, `TimelessCategory`, `ContentSetting` and
