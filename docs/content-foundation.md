@@ -21,7 +21,7 @@ the operator's view of the enrichment pass.
 |---|---|---|
 | hourly, before :30 | dashboard pulls | owned and collab posts from Instagram |
 | 06:15 | `roster-import` | dashboard ambassadors → Profile rows (handle, school, sport, campus, year, cohort, previous handles). Imported profiles are `athlete` only; the ambassador flag stays a staff decision. |
-| hourly at :30 | `ingest-social` | mirrors new video posts, then runs the enrichment pass on each with the roster loaded once per run |
+| hourly at :30 | `ingest-social` | mirrors new video posts, then runs the enrichment pass on each with the roster loaded once per run; last, re-ranks every clip's related list (below) |
 | on edit | admin content upsert | records overrides, bumps `syndicationUpdatedAt`, re-stamps QC and the syndication index |
 
 ## What the pass derives
@@ -198,6 +198,36 @@ every dev run logs `library-sync: status=failed ... error="library sync key
 Prod needs no new parameter while it reuses the brand key. If the prod
 dashboard ever takes a different key, create a new parameter and point
 `niltv:librarySyncKeyParam:prod` at it.
+
+## More like this
+
+The related rail on a clip (`GET /v1/content/{id}`, `related`) is ranked by
+the tags it shares with the rest of the library, across channels
+(`lib/related.ts`). Per shared value: school 3, sport 3, content type 2,
+Timeless Category 2; `none-visible` and `other` never match. Ties go to the
+newer clip, and one creator fills at most two of the six slots.
+
+The ranking runs last in every ingest run and stores each clip's list as
+`relatedIds`, writing only rows whose list changed. It logs
+`related-index: status=<done|partial|failed> clips=<n> changed=<n> written=<n>`;
+`partial` means the run was near its time limit and the next run finishes.
+It never fails the ingest run.
+
+The detail read shows the `relatedIds` clips that are still published, then
+fills any empty slots with the channel's newest clips, which is the rail
+every clip had before. A clip with no tags in common with anything keeps
+that rail.
+
+To fill the lists without waiting for the next run (after a deploy or a
+tagging backfill):
+
+```
+cd backend
+npx tsx scripts/related-index.ts --stage dev            # dry run: counts and a sample
+npx tsx scripts/related-index.ts --stage dev --apply
+```
+
+Prod needs `--confirm-prod`.
 
 ## Bringing the library up to standard
 

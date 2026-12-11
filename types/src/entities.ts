@@ -371,6 +371,8 @@ export const Content = z.object({
   aiSuggestions: z.array(AiSuggestion).optional().catch(undefined),
   /** handles seen in the caption or as author that matched no profile — the review queue */
   unresolvedHandles: z.array(z.string()).optional(),
+  /** "more like this": related clip ids ranked by shared tags, best first; written by the ingest run (backend lib/related) */
+  relatedIds: z.array(Id).optional(),
   qc: ContentQc.optional(),
   probe: ContentProbe.optional(),
   /** which surfaces this asset may appear on; absent → app and site (today's behaviour) */
