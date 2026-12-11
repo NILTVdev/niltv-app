@@ -20,6 +20,8 @@ export function passwordChangeErrorMessage(error: unknown): string {
   switch (errorCode(error)) {
     case "NotAuthorizedException":
       return "The current password is incorrect, or this account uses an external sign-in provider.";
+    case "SessionExpiredException":
+      return "Your session has expired. Sign in again to change your password.";
     case "InvalidPasswordException":
       return "The new password does not meet the account requirements.";
     case "LimitExceededException":
@@ -41,6 +43,7 @@ export function emailChangeErrorMessage(error: unknown): string {
     case "TooManyRequestsException":
       return "Too many attempts. Wait a little while, then try again.";
     case "NotAuthorizedException":
+    case "SessionExpiredException":
       return "Your session has expired. Sign in again to change your email.";
     default:
       return "Could not update your email. Check your connection and try again.";

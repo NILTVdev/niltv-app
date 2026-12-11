@@ -229,7 +229,13 @@ function SignedInProfile() {
           style: "destructive",
           onPress: () =>
             deleteAccount.mutate(undefined, {
-              onSuccess: () => void signOutAction(),
+              onSuccess: () =>
+                void signOutAction().catch(() =>
+                  Alert.alert(
+                    "Account deleted",
+                    "Your account was deleted, but this device could not clear all saved sign-in data. Sign out again or remove the app's saved data before sharing this device.",
+                  ),
+                ),
               onError: () =>
                 Alert.alert("Something went wrong", "Your account was not deleted. Please try again."),
             }),
@@ -486,7 +492,18 @@ function SignedInProfile() {
       {/* Official Rules row returns once the rules page exists on niltv.com
           (required before any vote opens and before App Review).
           No vote is scheduled. */}
-      <Row icon="log-out-outline" label="Sign out" onPress={() => void signOutAction()} />
+      <Row
+        icon="log-out-outline"
+        label="Sign out"
+        onPress={() =>
+          void signOutAction().catch(() =>
+            Alert.alert(
+              "Sign out incomplete",
+              "NILTV signed you out, but this device could not clear all saved sign-in data. Try again before sharing this device.",
+            ),
+          )
+        }
+      />
 
       <Row icon="trash-outline" label="Delete account" danger onPress={confirmDelete} />
       {deleteAccount.isPending ? <ActivityIndicator size="small" color={t.accent} /> : null}

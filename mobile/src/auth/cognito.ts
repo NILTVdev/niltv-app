@@ -167,7 +167,12 @@ export async function getIdToken(): Promise<string | null> {
 }
 
 async function authenticatedUser(): Promise<CognitoUser> {
-  await getIdToken();
+  const token = await getIdToken();
+  if (!token) {
+    throw Object.assign(new Error("Sign in again to manage account security."), {
+      code: "SessionExpiredException",
+    });
+  }
   const [username, idToken, accessToken, refreshToken] = await Promise.all([
     SecureStore.getItemAsync(KEYS.email),
     SecureStore.getItemAsync(KEYS.idToken),
@@ -377,14 +382,6 @@ export async function persistRawSession(
 }
 
 export async function signOut(): Promise<void> {
-  const email = await SecureStore.getItemAsync(KEYS.email);
-  if (email) {
-    try {
-      userFor(email).signOut();
-    } catch {
-      // local-only cleanup; ignore
-    }
-  }
   await clearSession();
 }
 

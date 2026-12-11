@@ -48,10 +48,13 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   setSignedIn: (email, name) => set({ status: "signedIn", email, name }),
 
   signOutAction: async () => {
-    await signOut();
-    // gcTime 0 handles unobserved copies; this drops any observed one now.
-    queryClient.removeQueries({ queryKey: queryKeys.me });
-    set({ status: "guest", email: null, name: null, pendingAction: null });
+    try {
+      await signOut();
+    } finally {
+      // Drop authenticated UI state even if SecureStore reports a cleanup error.
+      queryClient.removeQueries({ queryKey: queryKeys.me });
+      set({ status: "guest", email: null, name: null, pendingAction: null });
+    }
   },
 
   runPendingAction: () => {
