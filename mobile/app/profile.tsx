@@ -23,6 +23,7 @@ import {
   useUpdateDisplayName,
 } from "@/api/hooks";
 import { requireAuth, useAuthStore } from "@/auth/store";
+import { AccountSecuritySettings } from "@/components/AccountSecuritySettings";
 import { AppearanceSettings } from "@/components/AppearanceSettings";
 import { FavoritesSettings } from "@/components/FavoritesSettings";
 import { GoldButton } from "@/components/GoldButton";
@@ -470,6 +471,8 @@ function SignedInProfile() {
       <FavoritesSettings />
 
       <AppearanceSettings />
+
+      <AccountSecuritySettings email={email} />
 
       <Row
         icon="mail-outline"

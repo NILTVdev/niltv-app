@@ -238,6 +238,17 @@ export function useSetNotificationPreferences() {
   });
 }
 
+/** PUT /v1/me/email — sync Cognito's verified email claim to the account record. */
+export function useSyncVerifiedEmail() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => request("/v1/me/email", MeResponse, { method: "PUT", auth: true }),
+    onSuccess: (updatedMe) => {
+      qc.setQueryData<MeResponse>(queryKeys.me, updatedMe);
+    },
+  });
+}
+
 function useFollowMutation(followed: boolean) {
   const qc = useQueryClient();
   return useMutation({
