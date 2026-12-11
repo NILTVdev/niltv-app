@@ -1,11 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { changePassword, getIdToken } from "./cognito";
+import {
+  changePassword,
+  confirmEmailChange,
+  getIdToken,
+  refreshAuthenticatedSession,
+  requestEmailChange,
+} from "./cognito";
 
 const state = vi.hoisted(() => ({
   values: new Map<string, string>(),
   refreshSession: vi.fn(),
   changePassword: vi.fn(),
+  updateAttributes: vi.fn(),
+  verifyAttribute: vi.fn(),
+  attributes: [] as { Name: string; Value: string }[],
   users: [] as {
     session?: { getIdToken: () => { getJwtToken: () => string } };
   }[],
@@ -76,6 +85,19 @@ vi.mock("amazon-cognito-identity-js", () => {
     changePassword(oldPassword: string, newPassword: string, callback: (error?: Error) => void) {
       state.changePassword(oldPassword, newPassword, callback);
     }
+    updateAttributes(
+      attributes: { Name: string; Value: string }[],
+      callback: (error?: Error) => void,
+    ) {
+      state.updateAttributes(attributes, callback);
+    }
+    verifyAttribute(
+      name: string,
+      code: string,
+      callbacks: { onSuccess: (value: string) => void; onFailure: (error: Error) => void },
+    ) {
+      state.verifyAttribute(name, code, callbacks);
+    }
   }
   return {
     AuthenticationDetails: class {},
@@ -83,7 +105,11 @@ vi.mock("amazon-cognito-identity-js", () => {
     CognitoIdToken: FakeIdToken,
     CognitoRefreshToken: FakeRefreshToken,
     CognitoUser: FakeUser,
-    CognitoUserAttribute: class {},
+    CognitoUserAttribute: class {
+      constructor(attribute: { Name: string; Value: string }) {
+        state.attributes.push(attribute);
+      }
+    },
     CognitoUserPool: class {},
     CognitoUserSession: FakeSession,
   };
@@ -116,6 +142,9 @@ describe("Cognito session refresh for account security", () => {
     state.values.clear();
     state.refreshSession.mockReset();
     state.changePassword.mockReset();
+    state.updateAttributes.mockReset();
+    state.verifyAttribute.mockReset();
+    state.attributes.length = 0;
     state.users.length = 0;
   });
 
@@ -152,5 +181,41 @@ describe("Cognito session refresh for account security", () => {
     );
     expect(state.users.at(-1)?.session?.getIdToken().getJwtToken()).toBe(refreshedIdToken);
     await expect(getIdToken()).resolves.toBe(refreshedIdToken);
+  });
+
+  it("requests email verification with a normalized address", async () => {
+    setStoredSession(`current|${Math.floor(Date.now() / 1000) + 3600}|fan@example.com`);
+    state.updateAttributes.mockImplementation(
+      (_attributes: unknown, callback: () => void) => callback(),
+    );
+
+    await requestEmailChange(" New@Example.com ");
+
+    expect(state.attributes).toEqual([{ Name: "email", Value: "new@example.com" }]);
+    expect(state.updateAttributes).toHaveBeenCalledOnce();
+  });
+
+  it("trims verification codes and refreshes the verified identity", async () => {
+    setStoredSession(`current|${Math.floor(Date.now() / 1000) + 3600}|fan@example.com`);
+    state.verifyAttribute.mockImplementation(
+      (_name: string, _code: string, callbacks: { onSuccess: (value: string) => void }) =>
+        callbacks.onSuccess("SUCCESS"),
+    );
+    const refreshedIdToken = `verified|${Math.floor(Date.now() / 1000) + 3600}|new@example.com`;
+    state.refreshSession.mockImplementation(
+      (callback: (error: null, refreshed: ReturnType<typeof makeSession>) => void) =>
+        callback(null, makeSession(refreshedIdToken)),
+    );
+
+    await confirmEmailChange(" 123456 ");
+    const identity = await refreshAuthenticatedSession();
+
+    expect(state.verifyAttribute).toHaveBeenCalledWith(
+      "email",
+      "123456",
+      expect.objectContaining({ onSuccess: expect.any(Function), onFailure: expect.any(Function) }),
+    );
+    expect(identity.email).toBe("new@example.com");
+    expect(state.values.get("niltv.idToken")).toBe(refreshedIdToken);
   });
 });
