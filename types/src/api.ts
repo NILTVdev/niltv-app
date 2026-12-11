@@ -28,6 +28,7 @@ import {
   Role,
   SeriesKind,
   Sport,
+  TimelessCategory,
   TranscodeStatus,
   VoteErrorCode,
   VoteSource,
@@ -46,6 +47,12 @@ export const ContentCard = z.object({
   thumbUrl: z.string().optional(),
   duration: z.number().nonnegative().optional(),
   publishedAt: IsoDate.optional(),
+  /** Timeless Categories the clip is tagged with (the category rails). Absent when it has none. */
+  categories: z.array(TimelessCategory).optional(),
+  /** every sport the clip shows, primary first; never multi-sport or none-visible. Absent when none. */
+  sports: z.array(Sport.exclude(["multi-sport", "none-visible"])).optional(),
+  /** every school on the clip, primary first, display form ("Duke"). Absent when none. */
+  schools: z.array(z.string().min(1)).optional(),
 });
 export type ContentCard = z.infer<typeof ContentCard>;
 
