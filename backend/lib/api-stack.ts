@@ -253,13 +253,22 @@ export class ApiStack extends Stack {
       }),
     );
 
-    // /v1/me and /v1/me/appearance read and update their own USER partition only.
+    // Account settings only read and update the caller's USER partition.
     meFn.addToRolePolicy(
       new iam.PolicyStatement({
-        actions: ["dynamodb:Query", "dynamodb:UpdateItem"],
+        actions: ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:UpdateItem"],
         resources: [table.tableArn],
         conditions: {
           "ForAllValues:StringLike": { "dynamodb:LeadingKeys": ["USER#*"] },
+        },
+      }),
+    );
+    meFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["dynamodb:TransactWriteItems"],
+        resources: [table.tableArn],
+        conditions: {
+          "ForAllValues:StringLike": { "dynamodb:LeadingKeys": ["USER#*", "SUB#*"] },
         },
       }),
     );
@@ -693,9 +702,21 @@ export class ApiStack extends Stack {
       authorizer: this.jwtAuthorizer,
     });
     this.httpApi.addRoutes({
+      path: "/v1/me/email",
+      methods: [apigwv2.HttpMethod.PUT],
+      integration: new HttpLambdaIntegration("MeEmailIntegration", meFn),
+      authorizer: this.jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
       path: "/v1/me/favorites",
       methods: [apigwv2.HttpMethod.PUT],
       integration: new HttpLambdaIntegration("FavoritesIntegration", favoritesFn),
+      authorizer: this.jwtAuthorizer,
+    });
+    this.httpApi.addRoutes({
+      path: "/v1/me/notification-preferences",
+      methods: [apigwv2.HttpMethod.PUT],
+      integration: new HttpLambdaIntegration("MeNotificationPreferencesIntegration", meFn),
       authorizer: this.jwtAuthorizer,
     });
     this.httpApi.addRoutes({
