@@ -43,6 +43,7 @@ import { type AiTagJob, anthropicKeyFromSsm, fetchPoster, needsAiTagging, runAiT
 import { type EnrichContext, applyEnrichment, profilesByHandle, type SchoolPolicy } from "../../lib/enrich";
 import { anthropicClient, tagWithClaude } from "../../lib/enrich-llm";
 import { defaultLibrarySyncDeps, runLibrarySync } from "../../lib/library-sync";
+import { defaultRelatedIndexDeps, runRelatedIndex } from "../../lib/related";
 import { allProfiles } from "../../lib/roster";
 import { diffFields, updateChanged } from "../../lib/row-update";
 import type { Item } from "../../lib/shape";
@@ -982,4 +983,9 @@ export const handler: ScheduledHandler = async (_event, context) => {
     },
     defaultLibrarySyncDeps(getLibrarySyncApiKey),
   );
+
+  // "More like this" (lib/related): re-rank every clip's related list with
+  // this run's tags. Last, so it never delays the dashboard sync; never
+  // throws, and stops writing before the invocation runs out of time.
+  await runRelatedIndex(table, defaultRelatedIndexDeps(() => context.getRemainingTimeInMillis()));
 };

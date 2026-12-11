@@ -5,6 +5,10 @@
  * resolvePlaybackUrl/resolveThumbUrl (design §6.8: pipeline rows store paths;
  * the CloudFront domain is composed in at request time); a row with no
  * resolvable playback URL is 404 PLAYBACK_UNAVAILABLE, not a broken player.
+ *
+ * Related ("more like this", internal #10): the row's precomputed
+ * `relatedIds` (lib/related, ranked by shared tags across the library) come
+ * first, then the channel's newest clips fill any empty slots.
  */
 import { BatchGetCommand, GetCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { ApiError, type ContentCard, ContentDetailResponse } from "@niltv/types";
@@ -21,6 +25,7 @@ import {
 } from "../lib/db";
 import { forbidden, json, notFound } from "../lib/http";
 import { requireOriginVerify } from "../lib/origin";
+import { RELATED_LIMIT, isListable } from "../lib/related";
 import {
   type Item,
   resolvePlaybackUrl,
@@ -28,8 +33,6 @@ import {
   toAthleteChip,
   toContentCard,
 } from "../lib/shape";
-
-const RELATED_LIMIT = 6;
 
 export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   // Origin lockdown: only CloudFront (which injects x-origin-verify) may call.
@@ -57,32 +60,62 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   const channelId = String(row["channelId"]);
   const creatorId = String(row["athleteId"]);
 
-  // Related: same channel, newest first, excluding this clip. Query one extra
-  // so the exclusion still leaves a full rail.
-  const relatedOut = await db.send(
-    new QueryCommand({
-      TableName: table,
-      IndexName: GSI1,
-      KeyConditionExpression: "GSI1PK = :pk",
-      ExpressionAttributeValues: { ":pk": channelContentGsi1Pk(channelId) },
-      ScanIndexForward: false,
-      Limit: RELATED_LIMIT + 1,
-    }),
-  );
-  const relatedRows = ((relatedOut.Items ?? []) as Item[])
-    .filter((item) => item["id"] !== contentId)
-    .slice(0, RELATED_LIMIT);
+  // Related: the tag-ranked ids first, read by key, then the channel's newest
+  // clips (one extra, so excluding this clip still fills the rail). Both reads
+  // run together; a tag pick that has since left the feeds is dropped here.
+  const tagIds = [
+    ...new Set(
+      (Array.isArray(row["relatedIds"]) ? (row["relatedIds"] as unknown[]) : []).filter(
+        (id): id is string => typeof id === "string" && id.length > 0 && id !== contentId,
+      ),
+    ),
+  ].slice(0, RELATED_LIMIT);
+  const [channelOut, tagOut] = await Promise.all([
+    db.send(
+      new QueryCommand({
+        TableName: table,
+        IndexName: GSI1,
+        KeyConditionExpression: "GSI1PK = :pk",
+        ExpressionAttributeValues: { ":pk": channelContentGsi1Pk(channelId) },
+        ScanIndexForward: false,
+        Limit: RELATED_LIMIT + 1,
+      }),
+    ),
+    tagIds.length > 0
+      ? db.send(new BatchGetCommand({ RequestItems: { [table]: { Keys: tagIds.map((id) => contentKey(id)) } } }))
+      : Promise.resolve(undefined),
+  ]);
+  const tagById = new Map<string, Item>();
+  for (const item of (tagOut?.Responses?.[table] ?? []) as Item[]) {
+    if (isListable(item)) tagById.set(String(item["id"]), item);
+  }
+  const relatedRows: Item[] = [];
+  const picked = new Set<string>([contentId]);
+  for (const item of [
+    ...tagIds.map((id) => tagById.get(id)).filter((item): item is Item => item !== undefined),
+    ...((channelOut.Items ?? []) as Item[]),
+  ]) {
+    const id = String(item["id"]);
+    if (picked.has(id)) continue;
+    picked.add(id);
+    relatedRows.push(item);
+    if (relatedRows.length >= RELATED_LIMIT) break;
+  }
 
-  // One BatchGet resolves the channel plus every creator (this clip's and the
-  // related cards').
+  // One BatchGet resolves every channel (tag picks can come from other
+  // channels) plus every creator (this clip's and the related cards').
+  const channelIds = new Set<string>([channelId]);
   const creatorIds = new Set<string>([creatorId]);
   for (const item of relatedRows) {
+    if (typeof item["channelId"] === "string") channelIds.add(item["channelId"]);
     if (typeof item["athleteId"] === "string") creatorIds.add(item["athleteId"]);
   }
   const batchOut = await db.send(
     new BatchGetCommand({
       RequestItems: {
-        [table]: { Keys: [channelKey(channelId), ...[...creatorIds].map((id) => profileKey(id))] },
+        [table]: {
+          Keys: [...[...channelIds].map((id) => channelKey(id)), ...[...creatorIds].map((id) => profileKey(id))],
+        },
       },
     }),
   );

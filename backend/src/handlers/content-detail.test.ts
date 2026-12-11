@@ -173,4 +173,83 @@ describe("GET /v1/content/{contentId} handler", () => {
     const query = (sendMock.mock.calls[1]?.[0] as { input: Record<string, unknown> }).input;
     expect(query).toMatchObject({ IndexName: "GSI1", ScanIndexForward: false, Limit: 7 });
   });
+
+  describe("tag-ranked related (relatedIds)", () => {
+    const otherChannel = { PK: "CHANNEL#ch-duke", SK: "META", id: "ch-duke", name: "Duke TV", kind: "campus" };
+    const tagRow = (id: string, over: Record<string, unknown> = {}) => ({
+      ...relatedRow(id, "2026-06-01T12:00:00Z"),
+      channelId: "ch-duke",
+      GSI1PK: "CHANNEL#ch-duke",
+      ...over,
+    });
+
+    /** Get → [Query(channel), BatchGet(tag rows)] → BatchGet(channels + creators). */
+    function mockTagPath(row: Record<string, unknown>, tagRows: Record<string, unknown>[], channelRows: Record<string, unknown>[]) {
+      sendMock
+        .mockResolvedValueOnce({ Item: row })
+        .mockResolvedValueOnce({ Items: channelRows })
+        .mockResolvedValueOnce({ Responses: { "niltv-test": tagRows } })
+        .mockResolvedValueOnce({ Responses: { "niltv-test": [channelItem, otherChannel, profileItem] } });
+    }
+
+    it("puts the tag picks first in stored order, then fills from the channel without repeats", async () => {
+      mockTagPath(
+        publishedRow({ playbackUrl: "https://cdn.example.com/c-1.m3u8", relatedIds: ["t-2", "t-1", "c-1", "t-2"] }),
+        [tagRow("t-1"), tagRow("t-2")], // BatchGet order is not the stored order
+        [relatedRow("c-1", "2026-07-13T12:00:00Z"), relatedRow("t-1", "2026-07-12T12:00:00Z"), relatedRow("c-2", "2026-07-11T12:00:00Z")],
+      );
+      const res = await invoke(detailEvent("c-1"));
+      expect(res.statusCode).toBe(200);
+      const body = JSON.parse(res.body as string);
+      expect(body.related.map((c: { id: string }) => c.id)).toEqual(["t-2", "t-1", "c-2"]);
+      expect(body.related[0].channelName).toBe("Duke TV");
+
+      const tagGet = (sendMock.mock.calls[2]?.[0] as { input: { RequestItems: Record<string, { Keys: unknown[] }> } }).input;
+      expect(tagGet.RequestItems["niltv-test"]!.Keys).toEqual([
+        { PK: "CONTENT#t-2", SK: "META" },
+        { PK: "CONTENT#t-1", SK: "META" },
+      ]);
+      const lookups = (sendMock.mock.calls[3]?.[0] as { input: { RequestItems: Record<string, { Keys: unknown[] }> } }).input;
+      expect(lookups.RequestItems["niltv-test"]!.Keys).toEqual(
+        expect.arrayContaining([{ PK: "CHANNEL#ch-niltv", SK: "META" }, { PK: "CHANNEL#ch-duke", SK: "META" }]),
+      );
+    });
+
+    it("drops tag picks that were unpublished or removed since the index ran", async () => {
+      mockTagPath(
+        publishedRow({ playbackUrl: "https://cdn.example.com/c-1.m3u8", relatedIds: ["t-draft", "t-gone", "t-nofeed", "t-ok"] }),
+        [
+          tagRow("t-draft", { publishedAt: undefined }),
+          tagRow("t-gone", { removed: true }),
+          tagRow("t-nofeed", { GSI1PK: undefined }),
+          tagRow("t-ok"),
+        ],
+        [],
+      );
+      const body = JSON.parse((await invoke(detailEvent("c-1"))).body as string);
+      expect(body.related.map((c: { id: string }) => c.id)).toEqual(["t-ok"]);
+    });
+
+    it("caps the rail at 6 with tag picks only", async () => {
+      const ids = ["t-1", "t-2", "t-3", "t-4", "t-5", "t-6", "t-7"];
+      mockTagPath(
+        publishedRow({ playbackUrl: "https://cdn.example.com/c-1.m3u8", relatedIds: ids }),
+        ids.slice(0, 6).map((id) => tagRow(id)),
+        [relatedRow("c-2", "2026-07-11T12:00:00Z")],
+      );
+      const body = JSON.parse((await invoke(detailEvent("c-1"))).body as string);
+      expect(body.related.map((c: { id: string }) => c.id)).toEqual(ids.slice(0, 6));
+      const tagGet = (sendMock.mock.calls[2]?.[0] as { input: { RequestItems: Record<string, { Keys: unknown[] }> } }).input;
+      expect(tagGet.RequestItems["niltv-test"]!.Keys).toHaveLength(6);
+    });
+
+    it("skips the tag read when the row has no list, keeping the channel rail", async () => {
+      mockHappyPath(publishedRow({ playbackUrl: "https://cdn.example.com/c-1.m3u8", relatedIds: [] }), [
+        relatedRow("c-2", "2026-07-12T12:00:00Z"),
+      ]);
+      const body = JSON.parse((await invoke(detailEvent("c-1"))).body as string);
+      expect(body.related.map((c: { id: string }) => c.id)).toEqual(["c-2"]);
+      expect(sendMock).toHaveBeenCalledTimes(3);
+    });
+  });
 });
