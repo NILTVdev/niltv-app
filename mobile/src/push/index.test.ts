@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { refreshRegistrationIfGranted, requestAndRegister } from "./index";
+import {
+  pushPermissionFeedback,
+  refreshRegistrationIfGranted,
+  requestAndRegister,
+} from "./index";
 
 const mocks = vi.hoisted(() => ({
   getPermissionsAsync: vi.fn(),
@@ -39,6 +43,25 @@ describe("push registration intent", () => {
     mocks.setQueryData.mockImplementation((_key, update) =>
       update({ userId: "u-test", pushEnabled: false }),
     );
+  });
+
+  it("reports permission and registration failures accurately", () => {
+    expect(pushPermissionFeedback("granted")).toEqual({
+      message: "Push notifications are on.",
+      isError: false,
+    });
+    expect(pushPermissionFeedback("denied")).toMatchObject({
+      message: expect.stringContaining("device settings"),
+      isError: true,
+    });
+    expect(pushPermissionFeedback("undetermined")).toMatchObject({
+      message: expect.stringContaining("try again"),
+      isError: true,
+    });
+    expect(pushPermissionFeedback("unavailable")).toEqual({
+      message: "Couldn't register this device for push notifications. Please try again later.",
+      isError: true,
+    });
   });
 
   it("sends an explicit opt-in only after a user-triggered permission grant", async () => {

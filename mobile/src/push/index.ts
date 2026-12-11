@@ -32,6 +32,28 @@ Notifications.setNotificationHandler({
 
 export type PushPermission = "granted" | "denied" | "undetermined" | "unavailable";
 
+export function pushPermissionFeedback(permission: PushPermission): {
+  message: string;
+  isError: boolean;
+} {
+  switch (permission) {
+    case "granted":
+      return { message: "Push notifications are on.", isError: false };
+    case "denied":
+      return {
+        message: "Push notifications are blocked. Allow them in device settings and try again.",
+        isError: true,
+      };
+    case "undetermined":
+      return { message: "Push notifications weren't enabled. You can try again when ready.", isError: true };
+    case "unavailable":
+      return {
+        message: "Couldn't register this device for push notifications. Please try again later.",
+        isError: true,
+      };
+  }
+}
+
 /** Current OS-level permission, mapped to the three states the UI cares about. */
 export async function getPushPermission(): Promise<PushPermission> {
   if (!Device.isDevice) return "unavailable";

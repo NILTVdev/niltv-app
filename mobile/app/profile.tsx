@@ -28,7 +28,7 @@ import { FavoritesSettings } from "@/components/FavoritesSettings";
 import { GoldButton } from "@/components/GoldButton";
 import { PrivacyLink } from "@/components/PrivacyLink";
 import { goBack } from "@/lib/navigation";
-import { requestAndRegister } from "@/push";
+import { pushPermissionFeedback, requestAndRegister } from "@/push";
 import { track, useScreenView } from "@/telemetry";
 import { tokens } from "@/theme/tokens";
 import { useTheme } from "@/theme/useTheme";
@@ -103,6 +103,7 @@ function SignedInProfile() {
   const [notificationPreferencesDraft, setNotificationPreferencesDraft] =
     useState<NotificationPreferences | null>(null);
   const [pushMessage, setPushMessage] = useState("");
+  const [pushMessageIsError, setPushMessageIsError] = useState(false);
   const [preferencesMessage, setPreferencesMessage] = useState("");
   const [registeringPush, setRegisteringPush] = useState(false);
 
@@ -122,10 +123,14 @@ function SignedInProfile() {
   // opt-in gesture may enable the gate, after permission and registration.
   function togglePush(enabled: boolean) {
     setPushMessage("");
+    setPushMessageIsError(false);
     if (!enabled) {
       setPushEnabled.mutate(false, {
         onSuccess: () => setPushMessage("Push notifications are off."),
-        onError: () => setPushMessage("Could not update push settings. Please try again."),
+        onError: () => {
+          setPushMessage("Could not update push settings. Please try again.");
+          setPushMessageIsError(true);
+        },
       });
       return;
     }
@@ -133,11 +138,9 @@ function SignedInProfile() {
     setRegisteringPush(true);
     void requestAndRegister()
       .then((permission) => {
-        if (permission === "granted") {
-          setPushMessage("Push notifications are on.");
-        } else {
-          setPushMessage("Push notifications were not enabled. Check device permission and try again.");
-        }
+        const feedback = pushPermissionFeedback(permission);
+        setPushMessage(feedback.message);
+        setPushMessageIsError(feedback.isError);
       })
       .finally(() => setRegisteringPush(false));
   }
@@ -355,8 +358,8 @@ function SignedInProfile() {
         ) : pushMessage ? (
           <Text
             accessibilityLiveRegion="polite"
-            accessibilityRole={pushMessage.startsWith("Could not") ? "alert" : undefined}
-            style={[styles.preferenceStatus, { color: t.subtext }]}
+            accessibilityRole={pushMessageIsError ? "alert" : undefined}
+            style={[styles.preferenceStatus, { color: pushMessageIsError ? t.danger : t.subtext }]}
           >
             {pushMessage}
           </Text>
@@ -368,7 +371,7 @@ function SignedInProfile() {
         {me.isPending ? (
           <ActivityIndicator size="small" color={t.accent} />
         ) : me.isError ? (
-          <Text accessibilityRole="alert" style={styles.preferenceError}>
+          <Text accessibilityRole="alert" style={[styles.preferenceError, { color: t.danger }]}>
             Could not load notification preferences. Please try again.
           </Text>
         ) : preferences ? (
@@ -431,7 +434,7 @@ function SignedInProfile() {
               />
             </View>
             {setNotificationPreferences.isError ? (
-              <Text accessibilityRole="alert" style={styles.preferenceError}>
+              <Text accessibilityRole="alert" style={[styles.preferenceError, { color: t.danger }]}>
                 {setNotificationPreferences.error.message ||
                   "Could not save notification preferences. Please try again."}
               </Text>
@@ -706,7 +709,6 @@ const styles = StyleSheet.create({
     lineHeight: 19,
   },
   preferenceError: {
-    color: "#d97970",
     fontFamily: tokens.font.regular,
     fontSize: tokens.text.meta,
     lineHeight: 19,
