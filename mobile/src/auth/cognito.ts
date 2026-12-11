@@ -11,12 +11,13 @@
  */
 import {
   AuthenticationDetails,
+  CognitoAccessToken,
   CognitoIdToken,
   CognitoRefreshToken,
   CognitoUser,
   CognitoUserAttribute,
   CognitoUserPool,
-  type CognitoUserSession,
+  CognitoUserSession,
   type ISignUpResult,
 } from "amazon-cognito-identity-js";
 import * as SecureStore from "expo-secure-store";
@@ -163,6 +164,98 @@ export async function getIdToken(): Promise<string | null> {
     return null;
   }
   return idToken;
+}
+
+async function authenticatedUser(): Promise<CognitoUser> {
+  await getIdToken();
+  const [username, idToken, accessToken, refreshToken] = await Promise.all([
+    SecureStore.getItemAsync(KEYS.email),
+    SecureStore.getItemAsync(KEYS.idToken),
+    SecureStore.getItemAsync(KEYS.accessToken),
+    SecureStore.getItemAsync(KEYS.refreshToken),
+  ]);
+  if (!username || !idToken || !accessToken || !refreshToken) {
+    throw new Error("Sign in again to manage account security.");
+  }
+
+  const user = userFor(username);
+  user.setSignInUserSession(
+    new CognitoUserSession({
+      IdToken: new CognitoIdToken({ IdToken: idToken }),
+      AccessToken: new CognitoAccessToken({ AccessToken: accessToken }),
+      RefreshToken: new CognitoRefreshToken({ RefreshToken: refreshToken }),
+    }),
+  );
+  return user;
+}
+
+/** Change the signed-in user's password through Cognito. */
+export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  const user = await authenticatedUser();
+  await new Promise<void>((resolve, reject) => {
+    user.changePassword(currentPassword, newPassword, (error) => {
+      if (error) reject(error);
+      else resolve();
+    });
+  });
+}
+
+/** Request Cognito to change the email; the old address remains active until verified. */
+export async function requestEmailChange(email: string): Promise<void> {
+  const user = await authenticatedUser();
+  const attribute = new CognitoUserAttribute({
+    Name: "email",
+    Value: normalizeEmail(email),
+  });
+  await new Promise<void>((resolve, reject) => {
+    user.updateAttributes([attribute], (error) => {
+      if (error) reject(error);
+      else resolve();
+    });
+  });
+}
+
+/** Verify the pending email attribute using Cognito's emailed code. */
+export async function confirmEmailChange(code: string): Promise<void> {
+  const user = await authenticatedUser();
+  await new Promise<void>((resolve, reject) => {
+    user.verifyAttribute("email", code.trim(), {
+      onSuccess: () => resolve(),
+      onFailure: reject,
+    });
+  });
+}
+
+/** Refresh immediately after verification so the API sees the new signed email claim. */
+export async function refreshAuthenticatedSession(): Promise<{ email: string; name: string }> {
+  const [username, refreshToken] = await Promise.all([
+    SecureStore.getItemAsync(KEYS.email),
+    SecureStore.getItemAsync(KEYS.refreshToken),
+  ]);
+  if (!username || !refreshToken) {
+    throw new Error("Sign in again to manage account security.");
+  }
+
+  const { session, error } = await new Promise<{
+    session: CognitoUserSession | null;
+    error: unknown;
+  }>((resolve) => {
+    userFor(username).refreshSession(
+      new CognitoRefreshToken({ RefreshToken: refreshToken }),
+      (refreshError: unknown, refreshedSession: CognitoUserSession | null) =>
+        resolve({ session: refreshError ? null : refreshedSession, error: refreshError }),
+    );
+  });
+  if (!session) {
+    if (cognitoErrorCode(error) === "NotAuthorizedException") {
+      await clearSession();
+      onSessionLost?.();
+    }
+    throw error instanceof Error ? error : new Error("Could not refresh the account session.");
+  }
+
+  await persistSession(username, session);
+  return decodeIdentity(session.getIdToken().getJwtToken(), username);
 }
 
 /* ── flows ─────────────────────────────────────────────────────────────────── */
