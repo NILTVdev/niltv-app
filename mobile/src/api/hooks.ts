@@ -171,6 +171,19 @@ export function useProfilesAll() {
 }
 
 /**
+ * The id of an athlete's newest published clip, or undefined when they have
+ * none. The video feed opens on a clip, so the directory's "Videos" action
+ * resolves one here first (one-item page of the creator index).
+ */
+export async function fetchLatestClipId(athleteId: string): Promise<string | undefined> {
+  const page = await request(
+    `/v1/content?athleteId=${encodeURIComponent(athleteId)}&limit=1`,
+    ContentListResponse,
+  );
+  return page.items[0]?.id;
+}
+
+/**
  * Authenticated profile bundle. Enabled only while signed in; never persisted
  * to disk (meta.noPersist) and dropped from memory as soon as unobserved
  * (gcTime 0) — the auth store additionally removes it on sign-out.
