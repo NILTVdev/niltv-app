@@ -20,7 +20,7 @@ import {
 } from "../lib/db";
 import { forbidden, json, notFound } from "../lib/http";
 import { requireOriginVerify } from "../lib/origin";
-import { type Item, resolveThumbUrl, toContentCard } from "../lib/shape";
+import { type Item, isPubliclyListed, resolveThumbUrl, toContentCard } from "../lib/shape";
 
 const CONTENT_LIMIT = 12;
 
@@ -57,7 +57,8 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   ]);
 
   const profile = profileOut.Item as Item | undefined;
-  if (!profile) return notFound();
+  // A candidate or removed athlete is as good as absent, even by direct id.
+  if (!profile || !isPubliclyListed(profile)) return notFound();
 
   // Counters are display, facts are truth (design §5) — but for a profile
   // stat the frozen per-entry counters are exactly the published tallies.

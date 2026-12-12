@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  ambassadorChips,
   decodeCursor,
   directoryChips,
   encodeCursor,
@@ -322,6 +323,18 @@ describe("directoryChips (/v1/profiles)", () => {
   it("ambassador filter keeps only ambassadors, rank ascending, unranked last", () => {
     const chips = directoryChips([...rows].reverse(), true);
     expect(chips.map((c) => c.id)).toEqual(["ath-rank1", "ath-rank2", "ath-unranked-amb"]);
+  });
+
+  it("hides athletes who are not cleared: roster candidates and removed rows", () => {
+    const withRoster = [
+      { ...profile("ath-confirmed", ["athlete", "ambassador"], 1), rosterStatus: "confirmed" },
+      { ...profile("ath-candidate", ["athlete", "ambassador"], 2), rosterStatus: "candidate" },
+      { ...profile("ath-removed", ["athlete"]), rosterStatus: "removed" },
+      profile("ath-staff-made", ["athlete"]), // no roster status: created by staff
+    ];
+    expect(directoryChips(withRoster, false).map((c) => c.id)).toEqual(["ath-confirmed", "ath-staff-made"]);
+    expect(directoryChips(withRoster, true).map((c) => c.id)).toEqual(["ath-confirmed"]);
+    expect(ambassadorChips(withRoster).map((c) => c.id)).toEqual(["ath-confirmed"]);
   });
 
   it("strips table keys off the chips", () => {

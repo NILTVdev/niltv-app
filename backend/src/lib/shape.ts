@@ -164,6 +164,15 @@ const hasAmbassadorStatus = (item: Item): boolean =>
 const rankOf = (item: Item): number =>
   typeof item["ambassadorRank"] === "number" ? item["ambassadorRank"] : Number.MAX_SAFE_INTEGER;
 
+/**
+ * Cleared to appear publicly: staff-made profiles (no roster status) and
+ * roster-confirmed athletes. A candidate or removed athlete never shows, even
+ * when the profile row outlived the change: the roster import skips removed
+ * rows, so it never updates the old profile either.
+ */
+export const isPubliclyListed = (item: Item): boolean =>
+  item["rosterStatus"] === undefined || item["rosterStatus"] === "confirmed";
+
 /** AthleteChip from a raw profile item (ambassador derived from the status flags). */
 export const toAthleteChip = (item: Item): AthleteChip =>
   AthleteChip.parse({ ...item, isAmbassador: hasAmbassadorStatus(item) });
@@ -174,6 +183,7 @@ export const toAthleteChip = (item: Item): AthleteChip =>
  */
 export function ambassadorChips(profiles: Item[]): AthleteChip[] {
   return profiles
+    .filter(isPubliclyListed)
     .filter(hasAmbassadorStatus)
     .sort((a, b) => rankOf(a) - rankOf(b))
     .slice(0, 10)
@@ -187,7 +197,8 @@ export function ambassadorChips(profiles: Item[]): AthleteChip[] {
  * ascending, unranked last (stable, so equal ranks keep GSI order).
  */
 export function directoryChips(profiles: Item[], ambassadorsOnly: boolean): AthleteChip[] {
-  const kept = ambassadorsOnly ? profiles.filter(hasAmbassadorStatus).sort((a, b) => rankOf(a) - rankOf(b)) : profiles;
+  const listed = profiles.filter(isPubliclyListed);
+  const kept = ambassadorsOnly ? listed.filter(hasAmbassadorStatus).sort((a, b) => rankOf(a) - rankOf(b)) : listed;
   return kept.map(toAthleteChip);
 }
 

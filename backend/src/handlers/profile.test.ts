@@ -91,6 +91,17 @@ describe("GET /v1/profiles/{athleteId} handler", () => {
     expect(JSON.parse(res.body ?? "")).toEqual({ error: "NOT_FOUND" });
   });
 
+  it("returns 404 for an athlete who is not cleared (candidate or removed), even by direct id", async () => {
+    for (const rosterStatus of ["candidate", "removed"]) {
+      sendMock
+        .mockResolvedValueOnce({ Item: { ...profileItem, rosterStatus } }) // profile Get
+        .mockResolvedValueOnce({ Items: [] }) // GSI2 content
+        .mockResolvedValueOnce({ Items: [] }); // GSI1 entries
+      const res = await invoke(profileEvent());
+      expect(res.statusCode).toBe(404);
+    }
+  });
+
   it("joins profile, GSI2 content and summed entry votes into ProfileResponse", async () => {
     sendMock
       .mockResolvedValueOnce({ Item: profileItem })
