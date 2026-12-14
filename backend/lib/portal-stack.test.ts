@@ -189,7 +189,15 @@ describe("PortalStack", () => {
   it("adds the SES reputation alarms on prod only", () => {
     const prod = synth("prod");
     prod.hasResourceProperties("AWS::CloudWatch::Alarm", { MetricName: "Reputation.BounceRate", Threshold: 0.04 });
-    prod.hasResourceProperties("AWS::CloudWatch::Alarm", { MetricName: "Reputation.ComplaintRate" });
+    prod.hasResourceProperties("AWS::CloudWatch::Alarm", { MetricName: "Reputation.ComplaintRate", Threshold: 0.0009 });
+    // A new complaint pages once; old complaints in the rolling rate do not page on every send.
+    prod.hasResourceProperties("AWS::CloudWatch::Alarm", {
+      AlarmName: "niltv-prod-ses-complaint-new",
+      MetricName: "Complaint",
+      Statistic: "Sum",
+      Period: 3600,
+      Threshold: 1,
+    });
     const ses = Object.values(template.findResources("AWS::CloudWatch::Alarm")).filter(
       (alarm) => alarm["Properties"]["Namespace"] === "AWS/SES",
     );

@@ -628,12 +628,22 @@ export class PortalStack extends Stack {
         reputation("Reputation.BounceRate"),
         0.04,
       );
+      // The rate is a long rolling window that SES republishes each hour it
+      // sends, so a few old complaints keep it flat and a rate alarm near
+      // that level re-fires on every send. Page on each new complaint
+      // instead, and keep the rate alarm just under the review line.
+      alarm(
+        "SesComplaintAlarm",
+        "ses-complaint-new",
+        "SES recorded a new complaint: someone marked a NIL TV email as spam. SES stops mailing that address; it is on the suppression list (aws sesv2 list-suppressed-destinations --reasons COMPLAINT).",
+        new cloudwatch.Metric({ namespace: "AWS/SES", metricName: "Complaint", period: Duration.hours(1), statistic: "sum" }),
+      );
       alarm(
         "SesComplaintRateAlarm",
         "ses-complaint-rate",
-        "SES complaint rate reached 0.08%. AWS reviews the account at 0.1%.",
+        "SES complaint rate reached 0.09%. AWS reviews the account at 0.1%.",
         reputation("Reputation.ComplaintRate"),
-        0.0008,
+        0.0009,
       );
     }
 
