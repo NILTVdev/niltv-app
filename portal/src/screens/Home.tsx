@@ -3,7 +3,7 @@ import { DESK_LABELS, EVENT_KIND_LABELS, type PortalEvent } from "@niltv/types";
 import { lockedOption, openPolls, unansweredPolls, upcomingSet } from "../lib/events";
 import { firstName, plural } from "../lib/format";
 import { pathFor } from "../lib/router";
-import { formatRange } from "../lib/time";
+import { formatMessageTime, formatRange } from "../lib/time";
 import { useEvents, useInbox, useMembers, usePostings, useRequests } from "../queries";
 import { Empty, ErrorNote, Loading, PageHead } from "../ui/bits";
 import { Link } from "../ui/Link";
@@ -163,14 +163,17 @@ function AthleteHome() {
 }
 
 function StaffHome() {
-  const { member, unread, can } = useMe();
+  const { member, unread, can, zone } = useMe();
   const admin = can("manageAccess");
   const inbox = useInbox();
   const events = useEvents();
   const requests = useRequests(can("manageRequests"));
   const members = useMembers(admin);
 
-  const deskUnread = (inbox.data ?? []).filter((c) => c.kind === "desk" && c.unread > 0);
+  // Threads on the desks you answer where the member is still waiting, oldest first.
+  const deskWaiting = (inbox.data ?? [])
+    .filter((c) => c.kind === "desk" && c.waitingSince)
+    .sort((a, b) => (a.waitingSince ?? "").localeCompare(b.waitingSince ?? ""));
   const polls = openPolls(events.data ?? []);
   const upcoming = upcomingSet(events.data ?? []).slice(0, 5);
   const openRequests = (requests.data ?? []).filter((r) => r.status === "open").length;
@@ -191,12 +194,12 @@ function StaffHome() {
           </Link>
         </div>
         {inbox.isPending ? <Loading /> : null}
-        {!inbox.isPending && deskUnread.length === 0 ? <Empty>No unread desk threads.</Empty> : null}
-        {deskUnread.map((c) => (
+        {!inbox.isPending && deskWaiting.length === 0 ? <Empty>Nobody is waiting on your desks.</Empty> : null}
+        {deskWaiting.map((c) => (
           <Attn
             key={c.id}
             to={pathFor("messages", c.id)}
-            label={`${c.desk ? `${DESK_LABELS[c.desk]} · ` : ""}${plural(c.unread, "unread message")}`}
+            label={`${c.desk ? `${DESK_LABELS[c.desk]} · ` : ""}Waiting since ${formatMessageTime(c.waitingSince!, zone)}`}
             text={c.lastPreview ? `${c.title}: ${c.lastPreview}` : c.title}
           />
         ))}

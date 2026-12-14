@@ -978,6 +978,17 @@ export function summarize(meta: ConvMeta, viewer: PortalMember, membership: Memb
   // threads count in full for each staff member until they read it
   // themselves: every read marker is per person.
   const baseline = membership ? membership.lastReadSeq : staffViewer && meta.kind !== "desk" ? meta.seq : 0;
+  const mentioned = (membership?.mentionSeq ?? 0) > baseline;
+  let unread = Math.max(0, meta.seq - baseline);
+  let waitingSince: string | undefined;
+  if (staffViewer && meta.kind === "desk" && meta.desk) {
+    // Staff count a desk thread only on desks they answer, and only while
+    // the member is waiting: a colleague's reply settles it for everyone.
+    // A mention still counts. Staff who picked no desks answer them all.
+    const answers = answeredDesks(viewer);
+    if (answers.includes(meta.desk)) waitingSince = meta.waitingSince;
+    if (!mentioned && !waitingSince) unread = 0;
+  }
   return {
     id: meta.id,
     kind: meta.kind,
@@ -991,10 +1002,18 @@ export function summarize(meta: ConvMeta, viewer: PortalMember, membership: Memb
     seq: meta.seq,
     ...(meta.lastMessageAt ? { lastMessageAt: meta.lastMessageAt } : {}),
     ...(meta.lastPreview ? { lastPreview: meta.lastPreview } : {}),
-    unread: Math.max(0, meta.seq - baseline),
-    mentioned: (membership?.mentionSeq ?? 0) > baseline,
+    unread,
+    mentioned,
     muted: membership?.muted ?? false,
+    ...(waitingSince ? { waitingSince } : {}),
   };
+}
+
+/** The desks a staff member answers: the ones they picked in Account, else every desk their role can answer. */
+export function answeredDesks(viewer: PortalMember): Desk[] {
+  const allowed = desksFor(viewer.role);
+  const picked = viewer.desks.filter((d) => allowed.includes(d));
+  return picked.length ? picked : allowed;
 }
 
 const KIND_ORDER: Record<ConvKind, number> = { channel: 0, group: 1, desk: 2 };

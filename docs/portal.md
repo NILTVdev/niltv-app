@@ -224,6 +224,12 @@ Rules:
   encrypted for the browser.
 - Right away by email: an announcement staff flag **important**, and an
   event cancelled or moved within 48 hours.
+- Staff unread on desk threads: a desk thread counts only for staff who
+  answer that desk (picked in Account; none picked means every desk the role
+  answers) and only while the member is waiting (`waitingSince`). The first
+  staff reply settles it for every staff member. A mention still counts.
+  Those staff see a Waiting tag, and staff Home lists waiting threads,
+  oldest first.
 - Staff desks: athlete messages push the desk's staff. Email is a desk
   alert when a thread starts waiting (at most hourly), plus a 9 AM list of
   threads waiting more than a day. Both use the team zone and the desk
