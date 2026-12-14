@@ -250,7 +250,6 @@ export class PortalStack extends Stack {
     });
     const emailEnv: Record<string, string> = {
       FROM_EMAIL: "portal@niltv.com",
-      ...(cfDomain ? { EMAIL_LOGO_BASE: `https://${cfDomain}` } : {}),
       UNSUBSCRIBE_SECRET_ARN: unsubscribeSecret.secretArn,
       UNSUBSCRIBE_API_URL: this.httpApi.apiEndpoint,
       // Footer postal line, from cdk.json context; none until one is set.

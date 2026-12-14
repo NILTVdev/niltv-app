@@ -35,6 +35,13 @@ describe("email shell", () => {
     expect(shell("")).toContain("NIL TV");
   });
 
+  it("uses a full logo URL over the CDN base", async () => {
+    const { emailShell } = await import("./email-shell");
+    const html = emailShell({ logoBase: "https://cdn.example", logoUrl: "https://portal.niltv.com/email/niltv-email-2027@2x.png", title: "t", heading: "H", lead: "l", body: "", tail: "" });
+    expect(html).toContain('src="https://portal.niltv.com/email/niltv-email-2027@2x.png"');
+    expect(html).not.toContain("cdn.example");
+  });
+
   it("blocks render the text they are given", () => {
     expect(codeBlock("{####}")).toContain(">{####}<");
     expect(codeBlock("{####}")).toContain("YOUR CODE");

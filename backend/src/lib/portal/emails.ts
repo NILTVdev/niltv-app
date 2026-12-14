@@ -86,7 +86,9 @@ export function renderEmail(email: PortalEmail, unsubscribe?: UnsubscribeLinks):
   const button = email.button ? buttonBlock(escapeHtml(email.button.label), buttonHref(email.button.path)) : "";
   const tail = email.tail ?? "You get this because you have a NIL TV Portal account. Change which emails you get in Account.";
   const html = emailShell({
-    logoBase: process.env.EMAIL_LOGO_BASE,
+    // Served by the portal site itself (portal/public/email), so the email
+    // links only to niltv.com addresses.
+    logoUrl: portalUrl("/email/niltv-email-2027@2x.png"),
     title: escapeHtml(email.subject),
     heading: escapeHtml(email.heading.toUpperCase()),
     lead: escapeHtml(email.lead),
