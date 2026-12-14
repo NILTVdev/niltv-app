@@ -29,6 +29,14 @@ export type ChannelKind = z.infer<typeof ChannelKind>;
 export const ContentProvider = z.enum(["hls", "embed"]);
 export type ContentProvider = z.infer<typeof ContentProvider>;
 
+/** A YouTube video id (11 characters). The site embeds the video by this id. */
+export const YouTubeId = z.string().regex(/^[A-Za-z0-9_-]{11}$/);
+export type YouTubeId = z.infer<typeof YouTubeId>;
+
+/** The picture's shape: decides the player frame and the card shape. */
+export const Orientation = z.enum(["vertical", "horizontal"]);
+export type Orientation = z.infer<typeof Orientation>;
+
 export const TranscodeStatus = z.enum(["uploading", "processing", "ready", "published", "failed"]);
 export type TranscodeStatus = z.infer<typeof TranscodeStatus>;
 

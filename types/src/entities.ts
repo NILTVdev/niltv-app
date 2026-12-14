@@ -11,6 +11,7 @@ import {
   IsoDate,
   MusicStatus,
   NewsletterSource,
+  Orientation,
   PartnerStatus,
   ProfileStatus,
   QcState,
@@ -23,6 +24,7 @@ import {
   TagSource,
   TimelessCategory,
   TranscodeStatus,
+  YouTubeId,
 } from "./primitives";
 
 /** Account record (design §5: USER#id / META). DOB never leaves the backend. */
@@ -309,6 +311,12 @@ export const Content = z.object({
   sourcePostId: z.string().optional(),
   /** Public permalink of the source post. */
   sourceUrl: z.string().optional(),
+  /** The same video on the NIL TV YouTube channel; the web plays it through YouTube's player when set. */
+  youtubeId: YouTubeId.optional(),
+  /** Shape of the YouTube version (a Short is vertical, a full episode horizontal); can differ from this row's own file. */
+  youtubeOrientation: Orientation.optional(),
+  /** Shape of this row's own file when known; read handlers fall back to resolveOrientation (lib/shape). */
+  orientation: Orientation.optional(),
 
   /* ── Partner content API (syndication) — all optional, all additive ──── */
   assetType: AssetType.optional(),

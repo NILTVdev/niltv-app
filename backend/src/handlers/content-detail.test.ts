@@ -151,6 +151,42 @@ describe("GET /v1/content/{contentId} handler", () => {
     );
   });
 
+  it("returns the YouTube id and orientation, and cards carry orientation", async () => {
+    mockHappyPath(
+      publishedRow({ playbackUrl: "https://cdn.example.com/c-1.m3u8", youtubeId: "IUBjVq9GL3A", youtubeOrientation: "horizontal" }),
+      [relatedRow("c-2", "2026-07-12T12:00:00Z")],
+    );
+
+    const body = JSON.parse((await invoke(detailEvent())).body ?? "");
+    expect(body.youtubeId).toBe("IUBjVq9GL3A");
+    expect(body.youtubeOrientation).toBe("horizontal");
+    expect(body.orientation).toBe("vertical");
+    expect(body.related[0].orientation).toBe("vertical");
+  });
+
+  it("plays a YouTube-only episode as an embed", async () => {
+    mockHappyPath(
+      publishedRow({
+        provider: "embed",
+        playbackUrl: "https://www.youtube.com/watch?v=yOpBeq6rAPc",
+        youtubeId: "yOpBeq6rAPc",
+        assetType: "episode",
+      }),
+    );
+
+    const body = JSON.parse((await invoke(detailEvent())).body ?? "");
+    expect(body.provider).toBe("embed");
+    expect(body.playbackUrl).toBe("https://www.youtube.com/watch?v=yOpBeq6rAPc");
+    expect(body.orientation).toBe("horizontal");
+  });
+
+  it("omits youtubeId when the row has none", async () => {
+    mockHappyPath(publishedRow({ playbackUrl: "https://cdn.example.com/c-1.m3u8" }));
+    const body = JSON.parse((await invoke(detailEvent())).body ?? "");
+    expect(body).not.toHaveProperty("youtubeId");
+    expect(body.orientation).toBe("vertical");
+  });
+
   it("related excludes the clip itself and caps at 6", async () => {
     const related = [
       relatedRow("c-1", "2026-07-13T12:00:00Z"), // self — must be dropped

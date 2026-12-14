@@ -46,6 +46,25 @@ export const resolveThumbUrl = (row: Item): string | undefined =>
   resolveMediaUrl(row, "thumbUrl", "thumbPath");
 
 /**
+ * The picture's shape, so the web can pick the player frame and the card.
+ * A stored `orientation` wins (set by hand or by scripts/link-youtube.ts),
+ * then the probed frame size, then the asset type (episodes are the 16:9
+ * long-form shows). Everything else is an Instagram reel or a Short: vertical.
+ */
+export function resolveOrientation(row: Item): "vertical" | "horizontal" {
+  const stored = row["orientation"];
+  if (stored === "vertical" || stored === "horizontal") return stored;
+  const probe = row["probe"];
+  if (probe && typeof probe === "object") {
+    const { width, height } = probe as { width?: unknown; height?: unknown };
+    if (typeof width === "number" && typeof height === "number" && width > 0 && height > 0) {
+      return width > height ? "horizontal" : "vertical";
+    }
+  }
+  return row["assetType"] === "episode" ? "horizontal" : "vertical";
+}
+
+/**
  * Path→URL composition for an event's mirrored media (design §6.8): the
  * intro reel on the row itself, plus — when a season showcase exists — the
  * winner reel and each finalist's still + audition. Rows without media pass
@@ -211,6 +230,7 @@ export function toContentCard(
     creatorId: creator["id"],
     creatorName: creator["name"],
     creatorIsAmbassador: hasAmbassadorStatus(creator),
+    orientation: resolveOrientation(item),
   });
 }
 

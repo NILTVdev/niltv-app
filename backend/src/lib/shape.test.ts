@@ -4,6 +4,7 @@ import {
   directoryChips,
   encodeCursor,
   mapUserPartition,
+  resolveOrientation,
   resolvePlaybackUrl,
   resolveEventMedia,
   resolveThumbUrl,
@@ -360,5 +361,23 @@ describe("directoryChips (/v1/profiles)", () => {
     const chip = directoryChips(rows, false)[0] as Record<string, unknown>;
     expect(chip["PK"]).toBeUndefined();
     expect(chip["GSI1PK"]).toBeUndefined();
+  });
+});
+
+describe("resolveOrientation", () => {
+  it("a stored orientation wins", () => {
+    expect(resolveOrientation({ orientation: "horizontal", probe: { width: 720, height: 1280 } })).toBe("horizontal");
+  });
+  it("falls back to the probed frame size", () => {
+    expect(resolveOrientation({ probe: { width: 1920, height: 1080 } })).toBe("horizontal");
+    expect(resolveOrientation({ probe: { width: 720, height: 1280 } })).toBe("vertical");
+  });
+  it("episodes are horizontal, everything else vertical", () => {
+    expect(resolveOrientation({ assetType: "episode" })).toBe("horizontal");
+    expect(resolveOrientation({ assetType: "clip" })).toBe("vertical");
+    expect(resolveOrientation({})).toBe("vertical");
+  });
+  it("ignores junk values", () => {
+    expect(resolveOrientation({ orientation: "square", probe: { width: "x" } })).toBe("vertical");
   });
 });
