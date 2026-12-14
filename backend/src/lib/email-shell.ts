@@ -45,12 +45,17 @@ const FONT_LINK =
 export const PRIVACY_URL = "https://niltv.com/legal/privacy/";
 export const TERMS_URL = "https://niltv.com/legal/terms/";
 
-/** The mark from our CDN, or the text wordmark when no CDN base is configured. */
-export function brandmark(logoBase: string | undefined): string {
-  if (!logoBase) {
+/**
+ * The mark: a full image URL when given (portal mail serves it from
+ * portal.niltv.com so every link in the email is a niltv.com address), else
+ * the copy on our CDN, else the text wordmark when neither is configured.
+ */
+export function brandmark(logoBase: string | undefined, logoUrl?: string): string {
+  const src = logoUrl ?? (logoBase ? `${logoBase}/video/brand/email/niltv-email-2027@2x.png` : undefined);
+  if (!src) {
     return `<div style="font-family:${EMAIL_DISPLAY_FONT};font-size:30px;line-height:30px;font-weight:800;letter-spacing:2px;color:${EMAIL_GOLD};">NIL TV</div>`;
   }
-  return `<img src="${logoBase}/video/brand/email/niltv-email-2027@2x.png" width="156" alt="NIL TV" style="display:block;width:156px;height:auto;border:0;">`;
+  return `<img src="${src}" width="156" alt="NIL TV" style="display:block;width:156px;height:auto;border:0;">`;
 }
 
 /** Small tracked label in gold — "YOUR CODE", "USERNAME". */
@@ -106,6 +111,8 @@ ${inner}
 export type EmailShellInput = {
   /** CDN origin the mark is served from; absent → text wordmark. */
   logoBase?: string;
+  /** Full URL of the mark; wins over logoBase. */
+  logoUrl?: string;
   /** `<title>` of the document; clients show it nowhere prominent but readers use it. */
   title: string;
   /** Display heading — write it in capitals; the display face is set for caps. */
@@ -121,7 +128,7 @@ export type EmailShellInput = {
 };
 
 /** The whole document. */
-export function emailShell({ logoBase, title, heading, lead, body, tail, footer }: EmailShellInput): string {
+export function emailShell({ logoBase, logoUrl, title, heading, lead, body, tail, footer }: EmailShellInput): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -136,7 +143,7 @@ ${FONT_LINK}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:520px;">
 
 <tr><td style="padding:0;">
-${brandmark(logoBase)}
+${brandmark(logoBase, logoUrl)}
 <div style="font-family:${EMAIL_BODY_FONT};font-size:11px;font-weight:600;letter-spacing:3px;color:${EMAIL_KICKER};padding-top:12px;">THE HOME OF NIL CONTENT</div>
 </td></tr>
 
