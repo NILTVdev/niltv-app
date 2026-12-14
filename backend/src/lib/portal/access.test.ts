@@ -1,4 +1,4 @@
-import { PORTAL_PERMISSIONS, desksFor, portalCan } from "@niltv/types";
+import { PORTAL_ATTENDED_HEADER, PORTAL_PERMISSIONS, desksFor, portalCan } from "@niltv/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const sendMock = vi.hoisted(() => vi.fn());
@@ -10,8 +10,11 @@ vi.mock("../db", async (importOriginal) => {
 
 import { authorize } from "./access";
 
-const event = (sub?: string) =>
-  ({ requestContext: { authorizer: { jwt: { claims: sub ? { sub } : {} } } } }) as never;
+const event = (sub?: string, attended = true) =>
+  ({
+    headers: attended ? { [PORTAL_ATTENDED_HEADER]: "1" } : {},
+    requestContext: { authorizer: { jwt: { claims: sub ? { sub } : {} } } },
+  }) as never;
 
 const row = (over: Record<string, unknown>) => ({
   Item: {
@@ -71,6 +74,13 @@ describe("authorize", () => {
     sendMock.mockResolvedValueOnce(row({ lastSeenAt: new Date().toISOString() }));
     await authorize(event("u-1"));
     expect(sendMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not count a background request as a visit", async () => {
+    sendMock.mockResolvedValueOnce(row({ lastSeenAt: "2020-01-01T00:00:00.000Z" }));
+    const out = await authorize(event("u-1", false));
+    expect(sendMock).toHaveBeenCalledTimes(1);
+    expect("caller" in out && out.caller.member.lastSeenAt).toBe("2020-01-01T00:00:00.000Z");
   });
 });
 

@@ -130,6 +130,24 @@ export function usePush() {
   return { enabled, support, permission, subscribed, busy, turnOn, turnOff, removeDevice };
 }
 
+/**
+ * Sign-out: stop this browser's push so the next person to sign in here gets
+ * none of the last member's notifications. With `tellServer` (a Sign out, the
+ * token still valid) the device row is removed too; when the session has
+ * already ended only the browser side is dropped, and the push service then
+ * reports the endpoint gone on the next send. Never throws; gives up after
+ * `timeoutMs` so sign-out is never held up.
+ */
+export async function dropThisBrowserPush({ tellServer, timeoutMs = 2000 }: { tellServer: boolean; timeoutMs?: number }): Promise<void> {
+  const work = (async () => {
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+    const endpoint = await unsubscribeBrowser().catch(() => undefined);
+    rememberDevice(null);
+    if (endpoint && tellServer) await api.removePush({ endpoint }).catch(() => undefined);
+  })();
+  await Promise.race([work, new Promise<void>((resolve) => setTimeout(resolve, timeoutMs))]);
+}
+
 /** Once in the shell: register the worker, resync once per session, follow notification clicks. */
 export function usePushSetup(): void {
   const vapidKey = useVapidKey();

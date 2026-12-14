@@ -100,6 +100,8 @@ export const SWALLOWED_TERMS = [
   "read marker failed",
   "last-seen write failed",
   "audit line failed",
+  // send-once ledger (lib/portal/sent.ts)
+  "send record failed",
   "application failed",
   // a member or pending row that does not parse and is skipped
   "unreadable",
@@ -141,7 +143,8 @@ export class PortalStack extends Stack {
           apigwv2.CorsHttpMethod.DELETE,
           apigwv2.CorsHttpMethod.OPTIONS,
         ],
-        allowHeaders: ["authorization", "content-type"],
+        // x-portal-attended: PORTAL_ATTENDED_HEADER in @niltv/types
+        allowHeaders: ["authorization", "content-type", "x-portal-attended"],
         maxAge: Duration.hours(1),
       },
     });

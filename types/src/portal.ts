@@ -121,6 +121,13 @@ export function desksFor(role: PortalRole): Desk[] {
 
 export const isStaffRole = (role: PortalRole | undefined): boolean => role === "staff" || role === "admin";
 
+/**
+ * Sent with portal API requests while someone is at the tab (focused, recent
+ * input). Only those requests count as "seen", which cancels summaries and
+ * holds back pushes; background polls from an unattended tab do not.
+ */
+export const PORTAL_ATTENDED_HEADER = "x-portal-attended";
+
 /* ── Members ───────────────────────────────────────────────────────────────── */
 
 /*
@@ -166,8 +173,8 @@ const NotifyPrefsShape = z.object({
   schedule: NotifyCadence.default("now"),
   /** new internal postings and content asks */
   postings: NotifyCadence.default("daily"),
-  /** push notifications show the first line of the message */
-  previews: z.boolean().default(true),
+  /** push notifications show the first line of the message. Off until the member turns it on: lock screens show pushes. */
+  previews: z.boolean().default(false),
   /**
    * Activity email (summaries, important announcements, urgent schedule
    * changes). Off stops every one of them and leaves push alone. The

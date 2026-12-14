@@ -10,7 +10,7 @@
  * The role comes from the row, never from a token claim, so a role change
  * or removal applies on the very next request.
  */
-import { ApiError, type PortalMember, type PortalPermission, portalCan } from "@niltv/types";
+import { ApiError, PORTAL_ATTENDED_HEADER, type PortalMember, type PortalPermission, portalCan } from "@niltv/types";
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyStructuredResultV2 } from "aws-lambda";
 import { json, unauthorized } from "../http";
 import { getMember, touchSeen } from "./members";
@@ -45,9 +45,11 @@ export async function authorize(
   if (!member || member.status !== "active") {
     return { response: denied("NOT_MEMBER", "This account does not have portal access yet.") };
   }
-  // Any request means the portal is open: that cancels pending summaries
-  // and holds back pushes (lib/portal/prefs.ts).
-  return { caller: { sub, member: await touchSeen(member) } };
+  // A request from a tab someone is at means they are in the portal: that
+  // cancels pending summaries and holds back pushes (lib/portal/prefs.ts).
+  // Background polls from an unattended tab do not send the header.
+  const present = event.headers?.[PORTAL_ATTENDED_HEADER] === "1";
+  return { caller: { sub, member: present ? await touchSeen(member) : member } };
 }
 
 export const can = (caller: Caller, permission: PortalPermission): boolean => portalCan(caller.member.role, permission);

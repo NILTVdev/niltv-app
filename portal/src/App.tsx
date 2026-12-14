@@ -4,11 +4,12 @@
  * really ended signs out and sign-in says so; a plain Sign out says nothing.
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { SESSION_ENDED, api, isApiError, onUnauthorized } from "./api";
 import { restoreSession, signOut } from "./auth";
 import { missingConfig } from "./config";
 import { clearOutbox } from "./lib/outbox";
+import { browserZone } from "./lib/time";
 import { Portal } from "./Portal";
 import { ME_POLL_MS, qk } from "./queries";
 import { NoAccess } from "./screens/NoAccess";
@@ -16,6 +17,7 @@ import { SignIn } from "./screens/SignIn";
 import { Unsubscribe } from "./screens/Unsubscribe";
 import { ErrorNote } from "./ui/bits";
 import { MeProvider } from "./ui/me";
+import { dropThisBrowserPush } from "./ui/usePush";
 
 export function App() {
   const missing = missingConfig();
@@ -72,7 +74,9 @@ function AuthGate() {
   const [ended, setEnded] = useState(false);
   const qc = useQueryClient();
 
-  const signOutNow = useCallback(() => {
+  const signOutNow = useCallback(async () => {
+    // While the token is still good, so the device row goes too.
+    await dropThisBrowserPush({ tellServer: true });
     signOut();
     clearOutbox();
     qc.clear();
@@ -81,6 +85,7 @@ function AuthGate() {
   }, [qc]);
 
   const sessionEnded = useCallback(() => {
+    void dropThisBrowserPush({ tellServer: false });
     signOut();
     clearOutbox();
     qc.clear();
@@ -107,11 +112,25 @@ function AuthGate() {
 
   if (email === undefined) return <Splash />;
   if (email === null) return <SignIn onSignedIn={signedIn} notice={ended ? SESSION_ENDED : undefined} />;
-  return <MemberGate email={email} signOut={signOutNow} />;
+  return <MemberGate email={email} signOut={() => void signOutNow()} />;
 }
 
 function MemberGate({ email, signOut: doSignOut }: { email: string; signOut: () => void }) {
   const me = useQuery({ queryKey: qk.me, queryFn: api.me, refetchInterval: ME_POLL_MS });
+  const qc = useQueryClient();
+
+  // First sign-in: no time zone on the account yet, so save the browser's.
+  // Summaries and reminders go out in it. Once per tab; Account can change it.
+  const zoneSaved = useRef(false);
+  const needsZone = me.data !== undefined && !me.data.member.timezone;
+  useEffect(() => {
+    if (!needsZone || zoneSaved.current) return;
+    zoneSaved.current = true;
+    api
+      .updateMe({ timezone: browserZone() })
+      .then(() => qc.invalidateQueries({ queryKey: qk.me }))
+      .catch(() => undefined);
+  }, [needsZone, qc]);
 
   // Access removed while the tab is open: the next poll returns NOT_MEMBER.
   if (isApiError(me.error, "NOT_MEMBER")) return <NoAccess email={email} onSignOut={doSignOut} />;

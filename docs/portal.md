@@ -122,6 +122,8 @@ All in the stage's single table. Keys are built only in `src/lib/db.ts`.
 | Membership | `USER#{sub} / CONV#{id}` | read marker, mute, latest @mention; GSI1 mirror `CONV#{id} / USER#{sub}` lists members |
 | Notification state | `USER#{sub} / NOTIFY` | pending summary, backoff counters, today's push count; GSI1 `NOTIFY#DUE` while a summary is pending |
 | Push device | `USER#{sub} / PUSH#{id}` | one browser subscription (id = hash of the endpoint) |
+| Push owner | `PORTAL#PUSH#{id} / OWNER` | which account last subscribed this browser; a new account takes it over |
+| Send record | `PORTAL#SENT#{sqsMessageId} / TO#{address}` | one email per notice and address; `sending` until SES takes it, then `sent` |
 | Desk alert state | `PORTAL#NOTIFY / DESK#{desk}` | when the desk was last alerted, the day of the last morning list |
 | Event | `PEVENT#{id} / META`, `VOTE#{sub}`, `RSVP#{sub}` | GSI1 `PEVENTS#ALL` |
 | Availability | `USER#{sub} / AVAIL` | GSI1 `AVAIL#ALL` |
@@ -210,9 +212,15 @@ Rules:
 
 - Message notices wait a minute. Anyone who read the message or muted the
   thread is skipped. A mention still gets through a mute.
-- "Seen" is any API request (recorded at most every 2 minutes in
-  `authorize`). Seen in the last 3 minutes means no push. Opening the portal
-  after activity arrived cancels the summary for it.
+- "Seen" is an API request made while someone is at the tab: visible,
+  focused, and a key, pointer, scroll or touch in the last 3 minutes. The
+  web client marks those with `x-portal-attended: 1`
+  (`PORTAL_ATTENDED_HEADER`); background polling sends none, so a portal
+  left open on an empty desk does not count. `authorize` records it at most
+  every 2 minutes. Seen in the last 3 minutes means no push. Opening the
+  portal after activity arrived cancels the summary for it.
+- Read markers move under the same rule (`portal/src/lib/attention.ts`):
+  an open thread on an unattended screen keeps its messages unread.
 - Summaries: first one an hour after the activity (8 AM for daily topics).
   Then at most every 3 hours for someone who keeps coming back, daily while
   they stay away, weekly after three ignored in a row, and none after seven
@@ -220,8 +228,21 @@ Rules:
   poll never shows up. Message lines are counts, never message text.
 - Push: one notification per thread (tag `conv-{id}`), replaced as messages
   arrive. Non-direct pushes are capped at 6 a day and held at night. Direct
-  pushes may come at night. `previews` off shows only who wrote. Payloads are
-  encrypted for the browser.
+  pushes may come at night. `previews` is off by default and then a push
+  shows only who wrote; a member can turn message text on in Account.
+  Payloads are encrypted for the browser.
+- Push follows the person, not the browser. Sign out drops this browser's
+  subscription and its device row. A session that ends on its own drops
+  the browser side only. A browser that a second account subscribes is
+  removed from the first account (`PORTAL#PUSH#{id} / OWNER`).
+- Emails go out once per notice and address. The notifier claims a send
+  record keyed by the SQS message id before each email, so a repeat
+  delivery or a retried batch skips addresses that already have it. A
+  refused send clears its record so the retry sends it. A record left
+  `sending` by a run that died is taken over after 2 minutes (the queue
+  waits 12 before a redelivery).
+- Time zone: on first sign-in with none saved, the portal saves the
+  browser's. Summaries and reminders use it; Account can change it.
 - Right away by email: an announcement staff flag **important**, and an
   event cancelled or moved within 48 hours.
 - Staff unread on desk threads: a desk thread counts only for staff who
@@ -328,7 +349,7 @@ Every alarm pages `niltv-{stage}-alerts`, the topic the api stack owns.
 | `niltv-{stage}-portal-notify-dlq` | At least one notice sits in the dead-letter queue. It stays in ALARM, without paging again, until the queue is redriven or purged. It sends an OK notice then, and can page again. |
 | `niltv-{stage}-portal-notify-dlq-new` | A new notice used up its 3 tries and reached the dead-letter queue in the last 5 minutes. Pages for each new dead letter, even while the queue is already in ALARM. Reading the DLQ with `receive-message` can trip it when the messages reappear. |
 | `niltv-{stage}-portal-notify-queue-age` | The oldest notice has waited 15 minutes. The notifier is stuck. |
-| `niltv-{stage}-portal-swallowed-errors` | A path that logs and carries on failed: `email failed`, `push failed`, `one recipient failed`, `one summary failed`, `desk alert failed`, `enqueue failed`, `not queued`, `not cleared`, `limit check failed`, `limit refund failed`, `abort failed`, `mention markers failed`, `read marker failed`, `last-seen write failed`, `audit line failed`, `application failed`, `unreadable`. The list is `SWALLOWED_TERMS` in `backend/lib/portal-stack.ts`. A test fails when a portal `console.error` or `console.warn` matches none of them. |
+| `niltv-{stage}-portal-swallowed-errors` | A path that logs and carries on failed: `email failed`, `push failed`, `one recipient failed`, `one summary failed`, `desk alert failed`, `enqueue failed`, `not queued`, `not cleared`, `limit check failed`, `limit refund failed`, `abort failed`, `mention markers failed`, `read marker failed`, `last-seen write failed`, `audit line failed`, `send record failed`, `application failed`, `unreadable`. The list is `SWALLOWED_TERMS` in `backend/lib/portal-stack.ts`. A test fails when a portal `console.error` or `console.warn` matches none of them. |
 | `niltv-prod-ses-bounce-rate`, `niltv-prod-ses-complaint-rate` | SES reputation reached 4% bounces or 0.08% complaints. AWS reviews the account at 5% and 0.1%. Prod only, because dev and prod share the account. |
 
 Logs:
