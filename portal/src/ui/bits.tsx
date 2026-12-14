@@ -58,12 +58,15 @@ export const Pill = ({ tone, children }: { tone: Tone; children: ReactNode }) =>
   <span className={`pill ${tone}`}>{children}</span>
 );
 
-/** Initials in a circle. Staff posts show the team mark. */
+/**
+ * Initials in a circle. Staff and team posts show the NIL TV app icon, the
+ * brand kit's square version of the logo, so it stays whole at avatar size.
+ */
 export function Avatar({ name, role, team = false }: { name: string; role?: PortalRole; team?: boolean }) {
   if (team || role === "staff" || role === "admin") {
     return (
-      <span className="av staff" aria-hidden="true">
-        NT
+      <span className="av staff logo" aria-hidden="true">
+        <img src="/icon-192.png" alt="" width={192} height={192} />
       </span>
     );
   }
