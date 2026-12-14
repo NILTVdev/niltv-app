@@ -544,6 +544,11 @@ export const ConversationSummary = z.object({
   /** an unread message @mentions the viewer */
   mentioned: z.boolean().default(false),
   muted: z.boolean().default(false),
+  /**
+   * Desk threads, staff who answer that desk only: when the member's oldest
+   * unanswered message arrived. Absent once any staff member replies.
+   */
+  waitingSince: IsoDate.optional(),
 });
 export type ConversationSummary = z.infer<typeof ConversationSummary>;
 

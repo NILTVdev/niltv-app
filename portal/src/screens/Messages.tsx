@@ -101,6 +101,7 @@ export function Messages({ id }: ScreenProps) {
             {line}
           </span>
         </span>
+        {c.waitingSince ? <span className="waiting">Waiting</span> : null}
         {c.muted ? <span className="muteicon">Muted</span> : null}
         {hasFailed(c.id) ? <span className="muteicon">Not sent</span> : null}
         {c.mentioned ? (

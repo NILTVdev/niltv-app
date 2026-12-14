@@ -201,9 +201,57 @@ describe("summarize", () => {
 
   it("counts unread from the read marker", () => {
     expect(summarize(conv({ seq: 7 }), member(), { ...membership, lastReadSeq: 4 }).unread).toBe(3);
-    // staff who never opened a channel start at zero; desk threads count in full
+    // staff who never opened a channel start at zero; a waiting desk thread counts in full
     expect(summarize(conv({ seq: 7 }), member({ sub: "s", role: "staff" }), undefined).unread).toBe(0);
-    expect(summarize({ ...deskConv("content"), seq: 2 }, member({ sub: "s", role: "staff" }), undefined).unread).toBe(2);
+    const waiting = { ...deskConv("content"), seq: 2, waitingSince: "2026-12-14T15:00:00.000Z" };
+    expect(summarize(waiting, member({ sub: "s", role: "staff" }), undefined).unread).toBe(2);
+  });
+
+  describe("desk threads for staff", () => {
+    const staff = (desks: ("content" | "support" | "payments")[] = []) => member({ sub: "s", role: "staff", desks });
+    const admin = (desks: ("content" | "support" | "payments")[] = []) => member({ sub: "a", role: "admin", desks });
+    const waiting = (desk: "content" | "support" | "payments") => ({
+      ...deskConv(desk),
+      seq: 3,
+      waitingSince: "2026-12-14T15:00:00.000Z",
+    });
+
+    it("count and show Waiting only on desks the viewer answers", () => {
+      const mine = summarize(waiting("content"), staff(["content"]), undefined);
+      expect(mine.unread).toBe(3);
+      expect(mine.waitingSince).toBe("2026-12-14T15:00:00.000Z");
+      const other = summarize(waiting("support"), staff(["content"]), undefined);
+      expect(other.unread).toBe(0);
+      expect(other.waitingSince).toBeUndefined();
+    });
+
+    it("stop counting once any staff member replies", () => {
+      const answered = summarize({ ...deskConv("content"), seq: 3 }, staff(["content"]), undefined);
+      expect(answered.unread).toBe(0);
+      expect(answered.waitingSince).toBeUndefined();
+    });
+
+    it("treat no picked desks as every desk the role answers", () => {
+      expect(summarize(waiting("support"), staff(), undefined).unread).toBe(3);
+      // Payments is admin only: staff never count it, admins do
+      expect(summarize(waiting("payments"), staff(), undefined).waitingSince).toBeUndefined();
+      expect(summarize(waiting("payments"), admin(), undefined).waitingSince).toBeDefined();
+      expect(summarize(waiting("payments"), admin(["payments"]), undefined).unread).toBe(3);
+      expect(summarize(waiting("content"), admin(["payments"]), undefined).unread).toBe(0);
+    });
+
+    it("still count a mention on a desk the viewer does not answer", () => {
+      const read = { convId: "desk-support-u-ath", kind: "desk" as const, lastReadSeq: 1, muted: false, marker: false, mentionSeq: 3 };
+      const view = summarize({ ...deskConv("support"), seq: 3 }, staff(["content"]), read);
+      expect(view.mentioned).toBe(true);
+      expect(view.unread).toBe(2);
+    });
+
+    it("leave the member's own view alone", () => {
+      const own = summarize(waiting("content"), member(), undefined);
+      expect(own.unread).toBe(3);
+      expect(own.waitingSince).toBeUndefined();
+    });
   });
 
   it("flags an unread @mention until it is read", () => {

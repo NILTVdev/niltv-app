@@ -492,6 +492,7 @@ div.mini { cursor: default; }
 .thread .sub { display: block; font-size: 11px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .thread .txt { flex: 1; min-width: 0; }
 .thread .muteicon { color: var(--faint); font-size: 11px; }
+.thread .waiting { flex: none; font-size: 11px; font-weight: 700; color: var(--gold-ink); }
 .threads-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 8px 10px 6px; }
 .threads-head h1 { font: 900 30px/1 var(--display); text-transform: uppercase; margin: 0; }
 .grp-actions { display: flex; gap: 6px; padding: 2px 8px 8px; }
