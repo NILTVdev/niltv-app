@@ -1,20 +1,21 @@
 /**
- * Portal and niltv.com share one account. It can be made on either: the
- * portal's Create account form sends the same sign-up as niltv.com. Invite
- * emails send people to niltv.com, which sends them back here once the
- * account exists (?from=niltv&email=...).
+ * Portal and niltv.com share one account. Invite emails send people to
+ * niltv.com to make it, and niltv.com sends them back here once it exists
+ * (?from=niltv&email=...). The portal's own Create account form opens only
+ * from an invite link that names the address (/create-account?email=...).
  */
 
 export const CREATE_ACCOUNT_PATH = "/create-account";
 
 /**
- * An old invite link (/create-account?email=...) still lands somewhere useful:
- * the Create account form, with the address filled in.
+ * An invite link (/create-account?email=...) opens Create account for that
+ * address only. Without an address it is just sign-in.
  */
 export function inviteFromUrl(pathname: string, search: string): { create: boolean; email: string } {
-  const create = pathname.replace(/\/+$/, "") === CREATE_ACCOUNT_PATH;
-  const email = create ? (new URLSearchParams(search).get("email") ?? "").trim() : "";
-  return { create, email };
+  const onPath = pathname.replace(/\/+$/, "") === CREATE_ACCOUNT_PATH;
+  const email = onPath ? (new URLSearchParams(search).get("email") ?? "").trim().toLowerCase().slice(0, 254) : "";
+  const create = onPath && email.includes("@");
+  return { create, email: create ? email : "" };
 }
 
 /** Back from niltv.com sign-up: sign-in opens with the address filled in. */

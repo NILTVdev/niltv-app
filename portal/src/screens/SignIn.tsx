@@ -1,7 +1,10 @@
 /**
- * Email + password (Cognito SRP), account creation and the code flows. The
- * portal and niltv.com share one account: one made here works on niltv.com,
- * and a password changed on either changes it for both.
+ * Email + password (Cognito SRP) and the code flows. The portal and niltv.com
+ * share one account: a password changed on either changes it for both.
+ *
+ * Create account is not offered to the public. It opens only from an invite
+ * link (/create-account?email=...), for that address only; the account still
+ * gets portal access only through the invite or roster match.
  */
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { NotConfirmedError, confirmPassword, confirmSignUp, forgotPassword, resendCode, signIn, signUp } from "../auth";
@@ -88,8 +91,9 @@ export function SignIn({ onSignedIn, notice: initialNotice }: { onSignedIn: (ema
     e.preventDefault();
     if (!name.trim() || !birthdate) return setError("Name and birthdate are required.");
     void run(async () => {
-      await signUp({ email, password, name, birthdate });
-      switchTo("confirm", `We sent a confirmation code to ${email.trim()}.`);
+      await signUp({ email: invite.email, password, name, birthdate });
+      setEmail(invite.email);
+      switchTo("confirm", `We sent a confirmation code to ${invite.email}.`);
     });
   };
 
@@ -176,18 +180,15 @@ export function SignIn({ onSignedIn, notice: initialNotice }: { onSignedIn: (ema
             <button className="btn" type="submit" disabled={busy || !email.trim() || !password}>
               {busy ? "Signing in…" : "Sign in"}
             </button>
-            <div className="row" style={{ justifyContent: "space-between" }}>
+            <div className="row">
               <button type="button" className="linkbtn" onClick={() => switchTo("forgot")}>
                 Forgot password?
-              </button>
-              <button type="button" className="linkbtn" onClick={() => switchTo("signup")}>
-                No account yet? Create one
               </button>
             </div>
           </form>
         ) : null}
 
-        {mode === "signup" ? (
+        {mode === "signup" && invite.create ? (
           <form className="panel" onSubmit={submitSignUp}>
             <p className="note">This makes your niltv.com account. The same account signs you in here and on niltv.com.</p>
             <div className="field">
@@ -203,14 +204,8 @@ export function SignIn({ onSignedIn, notice: initialNotice }: { onSignedIn: (ema
             </div>
             <div className="field">
               <label htmlFor="su-email">Email</label>
-              <input
-                id="su-email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                autoComplete="username"
-                required
-              />
+              {/* The invited address, fixed: the invite matches on it. */}
+              <input id="su-email" type="email" value={invite.email} autoComplete="username" readOnly aria-readonly="true" />
             </div>
             <PasswordField
               id="su-password"
@@ -233,7 +228,7 @@ export function SignIn({ onSignedIn, notice: initialNotice }: { onSignedIn: (ema
                 required
               />
             </div>
-            <button className="btn" type="submit" disabled={busy || !email.trim() || !password}>
+            <button className="btn" type="submit" disabled={busy || !invite.email || !password}>
               {busy ? "Creating…" : "Create account"}
             </button>
             <p className="hint">

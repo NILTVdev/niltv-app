@@ -9,8 +9,13 @@ describe("inviteFromUrl", () => {
     });
   });
 
-  it("works with no address and a trailing slash", () => {
-    expect(inviteFromUrl("/create-account/", "")).toEqual({ create: true, email: "" });
+  it("is plain sign-in without an address", () => {
+    expect(inviteFromUrl("/create-account/", "")).toEqual({ create: false, email: "" });
+    expect(inviteFromUrl("/create-account", "?email=not-an-address")).toEqual({ create: false, email: "" });
+  });
+
+  it("takes a trailing slash and lowercases the address", () => {
+    expect(inviteFromUrl("/create-account/", "?email=Casey%40Example.com")).toEqual({ create: true, email: "casey@example.com" });
   });
 
   it("ignores every other path", () => {

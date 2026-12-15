@@ -5,21 +5,18 @@ import { Mark } from "../ui/Brand";
 
 export function NoAccess({ email, onSignOut }: { email: string; onSignOut: () => void }) {
   useEffect(() => {
-    document.title = "No access yet | NIL TV Portal";
+    document.title = "No access | NIL TV Portal";
   }, []);
   return (
     <div className="centered">
       <div className="auth">
         <Mark />
-        <h1>No portal access yet</h1>
+        <h1>No portal access</h1>
         <div className="panel">
           <p>
-            You are signed in as <b>{email}</b>, but this account does not have portal access yet.
+            You are signed in as <b>{email}</b>. This account does not have access to the NIL TV Portal.
           </p>
-          <p>
-            If someone on the team invited you, sign in with the email address the invite went to. If you are an accepted
-            athlete, use the email from your application; the team turns access on.
-          </p>
+          <p>Have another account? Sign out and sign in with that one.</p>
           <div className="row">
             <button type="button" className="btn ghost" onClick={onSignOut}>
               Sign out

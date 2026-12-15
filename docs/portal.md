@@ -17,10 +17,12 @@ postings, the Content Hub, page change requests and help.
 
 Everyone signs in with their niltv.com account (the website's Cognito client).
 It is one account: a password changed or reset on either site changes it for
-both. The account can be made on niltv.com or on the portal's Create account
-form, which sends the same sign-up (name, email, password, birthdate; the
-pool's pre-sign-up trigger refuses anyone under 13). A sign-in alone gets
-nothing: the portal needs an active `USER#{sub} / PORTAL` row. Roles are
+both. Accounts are made on niltv.com. The portal also has a Create account
+form, but it is not public: it opens only from an invite link that names the
+address (`/create-account?email=...`), with that address fixed, and sends the
+same sign-up as niltv.com (name, email, password, birthdate; the pool's
+pre-sign-up trigger refuses anyone under 13). Sign-in has no create link, and
+no screen tells people how to get access. A sign-in alone gets nothing: the portal needs an active `USER#{sub} / PORTAL` row. Roles are
 `athlete`, `guest`, `staff` and `admin`.
 
 - **Invites.** Staff add people by email on Team (staff, admin) or Guests.
@@ -53,8 +55,8 @@ nothing: the portal needs an active `USER#{sub} / PORTAL` row. Roles are
   `&next=portal`, so the new account lands on the portal. Their first portal
   request with that verified email connects them at once (as the sync would:
   `ready` until `autoEnableAthletes` is on) and clears the row; otherwise the
-  next sync does. An old `/create-account` link opens the portal's Create
-  account form with the address filled in. If they used another address, an
+  next sync does. A `/create-account?email=...` link opens the portal's
+  Create account form for that address only. If they used another address, an
   admin links it from the same row.
 - **Applicants** (the first tab on Athletes) lists every niltv.com application
   that is not declined, live from the dashboard (`GET /v1/athletes/applicants`),
