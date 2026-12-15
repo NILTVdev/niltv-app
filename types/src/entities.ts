@@ -183,14 +183,19 @@ export type ContentRights = z.infer<typeof ContentRights>;
 /* ── AI tagging at ingest (content foundation) ───────────────────────────── */
 
 /**
- * Partner safety flags. `true` holds the clip off the partner feed and puts it
- * in the review queue; `null` means nobody has looked yet.
+ * Safety flags. `profanity` and `minors` set to `true` hold the clip off the
+ * partner feed. `copyrightedMusic` (music with no speech over it) only sends
+ * the clip to review. `collegeMarks` (a college logo, wordmark or mascot of a
+ * school that is not cleared) is recorded and holds nothing: see `schoolBlock`.
+ * `null` means nobody has looked yet. `thirdPartyLogos` is the retired flag
+ * of rules version 1; it stays parseable on older rows and nothing reads it.
  */
 export const ContentSafety = z.object({
   profanity: z.boolean().nullable(),
-  thirdPartyLogos: z.boolean().nullable(),
   copyrightedMusic: z.boolean().nullable(),
   minors: z.boolean().nullable(),
+  collegeMarks: z.boolean().nullable().optional(),
+  thirdPartyLogos: z.boolean().nullable().optional(),
 });
 export type ContentSafety = z.infer<typeof ContentSafety>;
 
@@ -218,6 +223,66 @@ export const AiSuggestion = z.object({
 });
 export type AiSuggestion = z.infer<typeof AiSuggestion>;
 
+/** The tagging rules in force. Bump it when the prompt or the merge rules change what a verdict means. */
+export const AI_RULES_VERSION = 2;
+
+/** What a clip's sound is, from the audio track: needs audio analysis, never guessed from a still. */
+export const ContentAudioType = z.enum(["speech", "music", "speech-and-music", "ambient", "silent"]);
+export type ContentAudioType = z.infer<typeof ContentAudioType>;
+
+/** How a clip opens: what the viewer sees or hears in the first seconds. */
+export const ContentHook = z.object({
+  type: z.enum(["question", "claim", "visual", "action", "text-on-screen", "greeting", "slow-start", "none"]),
+  /** the opening words, or a short description of the opening picture */
+  text: z.string(),
+  /** where the hook lands, in seconds from the start */
+  atSec: z.number().min(0),
+});
+export type ContentHook = z.infer<typeof ContentHook>;
+
+/** A stretch of a clip worth cutting to: the payoff, a quote, a reaction. */
+export const ContentMoment = z.object({
+  startSec: z.number().min(0),
+  endSec: z.number().min(0),
+  why: z.string(),
+});
+export type ContentMoment = z.infer<typeof ContentMoment>;
+
+/** Editing suggestions for a clip. Suggestions only: nothing here changes the file. */
+export const ContentEditNotes = z.object({
+  /** where a tighter cut would start, in seconds; null when the opening already works */
+  startAtSec: z.number().min(0).nullable(),
+  /** stretches to cut: dead air, a slow lead-in, a repeated take */
+  trims: z.array(z.object({ startSec: z.number().min(0), endSec: z.number().min(0), why: z.string() })),
+  /** whether captions are already burned into the picture */
+  hasCaptions: z.boolean().nullable(),
+  /** the frame that would make the best poster, in seconds */
+  thumbnailAtSec: z.number().min(0).nullable(),
+  notes: z.string(),
+});
+export type ContentEditNotes = z.infer<typeof ContentEditNotes>;
+
+/** What the tagging pass was shown for a clip. Decides which tags it could judge at all. */
+export const AiTagEvidence = z.object({
+  /** frames sent, the poster included */
+  frames: z.number().int().min(0),
+  transcript: z.boolean(),
+  audio: z.boolean(),
+});
+export type AiTagEvidence = z.infer<typeof AiTagEvidence>;
+
+/**
+ * Whether a clip shows a school that is not cleared for distribution outside
+ * our own surfaces. Recorded on every clip and enforced nowhere: it does not
+ * change eligibility, QC or any feed.
+ */
+export const SchoolBlock = z.object({
+  blocked: z.boolean(),
+  /** the schools behind a `true`, display form */
+  schools: z.array(z.string()),
+});
+export type SchoolBlock = z.infer<typeof SchoolBlock>;
+
 /**
  * Claude's verdict for one clip, stored on the row as returned (after
  * validation) so the enrichment pass can merge it again on any later run
@@ -242,11 +307,28 @@ export const AiTagVerdict = z.object({
   summary: z.string(),
   keywords: z.array(z.string()),
   safety: z.object({
-    profanity: z.boolean(),
-    thirdPartyLogos: z.boolean(),
-    copyrightedMusic: z.boolean(),
+    /** spoken or written profanity; null when the pass had no transcript to judge from */
+    profanity: z.boolean().nullable(),
+    /** music with no speech over it; null when the pass had no audio to judge from */
+    copyrightedMusic: z.boolean().nullable(),
     minors: z.boolean(),
+    /** a college logo, wordmark or mascot is on screen (rules version 2 on) */
+    collegeMarks: z.boolean().optional(),
+    /** retired with rules version 1; kept so stored verdicts still parse */
+    thirdPartyLogos: z.boolean().optional(),
   }),
+  /** every college whose marks are on screen, display form (rules version 2 on) */
+  collegeMarkSchools: z.array(z.string()).optional(),
+  hook: ContentHook.nullable().optional(),
+  keyMoments: z.array(ContentMoment).optional(),
+  editNotes: ContentEditNotes.nullable().optional(),
+  /** text burned into the picture: creator captions, scoreboards, sponsor cards */
+  onScreenText: z.array(z.string()).optional(),
+  audioType: ContentAudioType.nullable().optional(),
+  /** the tagging rules this verdict was made under; absent means version 1 */
+  rulesVersion: z.number().int().positive().optional(),
+  /** what the pass was shown, stamped by our code and never by the model */
+  evidence: AiTagEvidence.optional(),
   confidence: z.object({
     school: z.number().min(0).max(1),
     sport: z.number().min(0).max(1),
@@ -360,11 +442,20 @@ export const Content = z.object({
   setting: ContentSetting.optional(),
   moods: z.array(ContentMood).optional(),
   safety: ContentSafety.optional(),
+  /** a school on the clip is not cleared for outside distribution; recorded, not enforced */
+  schoolBlock: SchoolBlock.optional().catch(undefined),
+  hook: ContentHook.nullable().optional().catch(undefined),
+  keyMoments: z.array(ContentMoment).optional().catch(undefined),
+  editNotes: ContentEditNotes.nullable().optional().catch(undefined),
+  onScreenText: z.array(z.string()).optional(),
+  audioType: ContentAudioType.optional().catch(undefined),
   /** per-tag provenance, keyed by field name (school, sports, contentType, safety, ...) */
   tagSources: z.record(TagProvenance).optional(),
   /** when Claude last tagged the row, and the hash of the caption it saw */
   aiTaggedAt: IsoDate.optional(),
   aiCaptionHash: z.string().optional(),
+  /** the tagging rules the stored verdict was made under; absent on a tagged row means version 1 */
+  aiRulesVersion: z.number().int().positive().optional(),
   /** Claude's stored verdict; a malformed one reads as absent rather than failing the row */
   aiVerdict: AiTagVerdict.optional().catch(undefined),
   /** off-list values Claude proposed, for staff to approve */

@@ -289,10 +289,18 @@ describe("toPartnerAsset + buildMrss", () => {
   });
 
   it("holds a clip with a partner safety flag; unchecked flags hold nothing", () => {
-    expect(baseEligibility(socialRow({ safety: { profanity: true, thirdPartyLogos: null, copyrightedMusic: false, minors: null } }), undefined, NOW).reasons).toEqual([
+    expect(baseEligibility(socialRow({ safety: { profanity: true, copyrightedMusic: false, minors: null } }), undefined, NOW).reasons).toEqual([
       "safety flag: profanity",
     ]);
-    expect(baseEligibility(socialRow({ safety: { profanity: null, thirdPartyLogos: null, copyrightedMusic: null, minors: null } }), undefined, NOW).eligible).toBe(true);
+    expect(baseEligibility(socialRow({ safety: { profanity: null, copyrightedMusic: null, minors: null } }), undefined, NOW).eligible).toBe(true);
+  });
+
+  it("logos, college marks, music and the school barrier hold nothing", () => {
+    const row = socialRow({
+      safety: { profanity: false, thirdPartyLogos: true, copyrightedMusic: true, minors: false, collegeMarks: true },
+      schoolBlock: { blocked: true, schools: ["Example State"] },
+    });
+    expect(baseEligibility(row, undefined, NOW)).toEqual({ eligible: true, reasons: [] });
   });
 
   it("emits a Media RSS document with the elements the portals require, escaped", () => {

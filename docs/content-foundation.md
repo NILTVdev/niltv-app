@@ -52,6 +52,58 @@ channel, and the poster image. It returns every tag from the fixed lists in
 one structured reply, with a confidence per tag. The model id lives in one
 constant, `MODEL` in `enrich-llm.ts`.
 
+The call also accepts what an analysis step can extract from the video:
+frames with their timestamps, a timestamped transcript, the audio type and
+the clip length (`frames`, `transcript`, `audioType`, `durationSec` on
+`TagInput`). The hourly run does not produce these yet, so it still sends
+the poster only. `evidence` on the stored verdict records what a clip's
+pass was shown, and the tags that need sound or time stay empty without it.
+
+### Rules version
+
+`AI_RULES_VERSION` in `@niltv/types` is the version of the tagging rules:
+the prompt plus the merge rules. Each verdict carries the version it was
+made under (`rulesVersion`), and the row carries `aiRulesVersion`. A tagged
+row with no version is version 1. Bump the constant when a change alters
+what a verdict means. The hourly run does not re-tag on a version change;
+`backfill-standard.ts --ai --ai-stale` does.
+
+Version 2 changed these rules:
+
+- **College marks replace third-party logos.** `safety.collegeMarks` is
+  true when a college logo, wordmark or mascot is on screen, and
+  `collegeMarkSchools` names each school. Apparel brands, conferences, the
+  NCAA, networks, pro teams and sponsors never set it. The retired
+  `thirdPartyLogos` stays parseable on older rows and nothing reads it.
+- **The school barrier is a tag, not a hold.** `schoolBlock` on every row
+  is `{ blocked, schools }`: `blocked` is true when any school on the clip
+  (the poster's, another named or shown, one whose marks are on screen) is
+  not on the cleared list. The list is `distributionClearedSchools` on
+  `POLICY#schools`, by default Duke only. A clip with no school on it is
+  not blocked. Nothing enforces the tag: it does not change eligibility,
+  QC or any feed. `rights.logoCleared` and its block list are unchanged
+  and are still what the partner rule reads.
+- **Only profanity and minors hold a clip.** Music with no speech over it
+  (`safety.copyrightedMusic`) adds the `music check` review reason and
+  holds nothing.
+- **No guessing.** Profanity is judged from the transcript, the on-screen
+  text or the caption; music from the audio type. With no transcript or
+  audio the flag is `null`. Minors on screen is the one flag set when
+  unsure. A version 1 verdict judged these from a still image, so the
+  merge keeps only its `minors` answer and a true `profanity`.
+- **New tags from an analysed clip:** `hook` (type, the opening words or
+  picture, the second it lands), `keyMoments` (up to three, with start,
+  end and why), `editNotes` (where to start, what to trim, whether
+  captions are burned in, the best poster frame, a note), `onScreenText`
+  and `audioType`. They are suggestions and descriptions; nothing edits a
+  file. Times beyond the clip's length are dropped.
+- **Short posts with no description stay out of the queue.** A clip of 15
+  seconds or less whose caption has fewer than two real words keeps its
+  safety checks and gets no tagging or title reasons (`isMinorClip`).
+- **`multi-sport` is retired on re-tag.** Once Claude has seen a clip, a
+  row still carrying it, a staff label included, takes Claude's primary
+  sport and lists every sport in `sports`.
+
 - **Stored, then merged.** The reply is validated and stored on the row as
   `aiVerdict`, with `aiTaggedAt` and `aiCaptionHash`. `applyEnrichment`
   merges it on every run, so a re-run never pays twice.
@@ -96,9 +148,10 @@ Added to `qc.reasons` (the queue):
   row Claude has tagged. Rows the pass has not reached keep today's queue.
 - `content type other`
 - `new value suggested`: Claude proposed an off-list value.
-- `safety flag: profanity|third-party logos|copyrighted music|minors on
-  screen`: added by the eligibility rule, so the clip also stays off the
-  partner feed. QC marks it `needs-review` for partners, not
+- `music check`: the audio is music with no speech over it. The clip stays
+  eligible.
+- `safety flag: profanity|minors on screen`: added by the eligibility
+  rule, so the clip also stays off the partner feed. QC marks it `needs-review` for partners, not
   `needs-rights`. A person clears it by setting `safety` (recorded as the
   `safety` override).
 
@@ -152,7 +205,7 @@ does not. Rows missing from the snapshot (tombstones) are marked removed there.
   `niltv:librarySyncKeyParam:{stage}`; the stack grants `ssm:GetParameter` on
   whichever name it uses.
 - Tags: each item carries `schools`, `sports`, `brands` (names), `setting`,
-  `moods` and `safety` (`profanity`, `third_party_logos`,
+  `moods`, `school_blocked` with `blocked_schools`, and `safety` (`college_marks`, `profanity`, `third_party_logos` (retired, always null),
   `copyrighted_music`, `minors`; null when unchecked) next to the single
   `sport` and `school`, and `categories` holds the Timeless Categories.
   Rows tagged before the lists existed send their single value as a
@@ -220,7 +273,8 @@ npx tsx scripts/backfill-standard.ts --stage dev --ai --since 2026-10-01        
 npx tsx scripts/backfill-standard.ts --stage dev --ai --since 2026-10-01 --apply    # tags and writes; needs ANTHROPIC_API_KEY
 ```
 
-`--ai` takes rows with no `aiTaggedAt` (add `--ai-retag` for all rows);
+`--ai` takes rows with no `aiTaggedAt` (add `--ai-stale` for rows tagged
+under older rules too, or `--ai-retag` for all rows);
 `--since YYYY-MM-DD` limits the scan to rows posted on or after that day.
 The dry run prints the row count and an estimate of input and output
 tokens and dollars. Posters are fetched from the stage's CloudFront domain

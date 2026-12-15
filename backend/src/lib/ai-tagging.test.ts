@@ -3,20 +3,21 @@
  * review queue, the key slot, the per-run cap and the Claude call shape. The
  * Anthropic client is always a fake; nothing here reaches the network.
  */
-import { AiTagVerdict, TAGGABLE_SPORTS } from "@niltv/types";
+import { AI_RULES_VERSION, AiTagVerdict, TAGGABLE_SPORTS } from "@niltv/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   anthropicKeyFromSsm,
   captionHash,
   needsAiTagging,
+  taggedUnderOldRules,
   posterUrlFor,
   resetAnthropicKeyCache,
   runAiTagging,
   tagInputFor,
   type AiTagJob,
 } from "./ai-tagging";
-import { applyEnrichment, CAMPUS_SCHOOLS, profilesByHandle, reviewReasons, storedVerdict } from "./enrich";
-import { buildContent, MODEL, SYSTEM, type TagClient, type TagInput, tagWithClaude, toStoredVerdict } from "./enrich-llm";
+import { applyEnrichment, CAMPUS_SCHOOLS, isMinorClip, MUSIC_REVIEW, profilesByHandle, reviewReasons, safetyFrom, schoolBlockFor, schoolPolicyFrom, storedVerdict } from "./enrich";
+import { buildContent, evidenceFor, MODEL, type RawVerdict, SYSTEM, type TagClient, type TagInput, tagWithClaude, toStoredVerdict } from "./enrich-llm";
 import { baseEligibility } from "./syndication";
 import { ACCOUNT_SCHOOLS } from "../handlers/ingest/ingest-social";
 import type { Item } from "./shape";
@@ -43,11 +44,50 @@ const verdict = (over: Partial<AiTagVerdict> = {}): AiTagVerdict => ({
   moods: ["funny"],
   summary: "A swimmer tries a half-court shot during a break.",
   keywords: ["half-court", "shot"],
-  safety: { profanity: false, thirdPartyLogos: false, copyrightedMusic: false, minors: false },
+  safety: { profanity: false, copyrightedMusic: false, minors: false, collegeMarks: false },
+  collegeMarkSchools: [],
+  hook: null,
+  keyMoments: [],
+  editNotes: null,
+  onScreenText: [],
+  rulesVersion: AI_RULES_VERSION,
+  evidence: { frames: 6, transcript: true, audio: true },
   confidence: { school: 0.9, sport: 0.9, contentType: 0.9, categories: 0.8, brands: 0.9, setting: 0.8, moods: 0.8, safety: 0.9 },
   suggestions: [],
   ...over,
 });
+
+/** What the model returns for one clip: every field present, none of the ones our code stamps. */
+const raw = (over: Partial<RawVerdict> = {}): RawVerdict => ({
+  id: "ig-1",
+  primarySchool: null,
+  otherSchools: [],
+  primarySport: null,
+  otherSports: [],
+  contentType: "skit-humor",
+  otherContentTypes: [],
+  categories: ["Comedy"],
+  brands: [],
+  setting: "campus",
+  moods: ["funny"],
+  summary: "A swimmer tries a half-court shot during a break.",
+  keywords: ["half-court", "shot"],
+  safety: { profanity: false, copyrightedMusic: false, minors: false, collegeMarks: false },
+  collegeMarkSchools: [],
+  hook: null,
+  keyMoments: [],
+  editNotes: null,
+  onScreenText: [],
+  confidence: { school: 0.9, sport: 0.9, contentType: 0.9, categories: 0.8, brands: 0.9, setting: 0.8, moods: 0.8, safety: 0.9 },
+  suggestions: [],
+  ...over,
+});
+
+/** A verdict as rules version 1 stored it: a still image only, logos flagged, no version stamp. */
+const v1Verdict = (safety: { profanity: boolean; thirdPartyLogos: boolean; copyrightedMusic: boolean; minors: boolean }): Item => {
+  const { rulesVersion: _v, evidence: _e, collegeMarkSchools: _m, hook: _h, keyMoments: _k, editNotes: _n, onScreenText: _o, ...rest } = verdict();
+  return { ...rest, safety };
+};
 
 const row = (over: Item = {}): Item => ({
   id: "ig-100",
@@ -187,11 +227,19 @@ describe("review queue", () => {
     expect(out["sports"]).not.toContain("pickleball");
   });
 
-  it("a safety flag holds the clip off partners for review, not for rights", () => {
-    const out = tagged(verdict({ safety: { profanity: true, thirdPartyLogos: false, copyrightedMusic: true, minors: false } }));
-    expect(reasonsOf(out)).toEqual(expect.arrayContaining(["safety flag: profanity", "safety flag: copyrighted music"]));
+  it("a holding safety flag keeps the clip off partners for review, not for rights", () => {
+    const out = tagged(verdict({ safety: { profanity: true, copyrightedMusic: false, minors: false, collegeMarks: false } }));
+    expect(reasonsOf(out)).toContain("safety flag: profanity");
     expect((out["qc"] as { partners: string }).partners).toBe("needs-review");
     expect(baseEligibility(out, undefined, NOW).eligible).toBe(false);
+  });
+
+  it("music with no speech asks for a look and holds nothing", () => {
+    const out = tagged(verdict({ safety: { profanity: false, copyrightedMusic: true, minors: false, collegeMarks: false } }));
+    expect(reasonsOf(out)).toContain(MUSIC_REVIEW);
+    expect(reasonsOf(out).filter((r) => r.startsWith("safety flag"))).toEqual([]);
+    expect((out["qc"] as { partners: string }).partners).toBe("needs-tagging");
+    expect(baseEligibility(out, undefined, NOW).eligible).toBe(true);
   });
 
   it("rows the pass has not reached keep today's queue", () => {
@@ -200,9 +248,9 @@ describe("review queue", () => {
   });
 
   it("a staff-cleared safety flag releases the clip", () => {
-    const out = tagged(verdict({ safety: { profanity: true, thirdPartyLogos: false, copyrightedMusic: false, minors: false } }), {
+    const out = tagged(verdict({ safety: { profanity: true, copyrightedMusic: false, minors: false, collegeMarks: false } }), {
       overrides: ["safety"],
-      safety: { profanity: false, thirdPartyLogos: false, copyrightedMusic: false, minors: false },
+      safety: { profanity: false, copyrightedMusic: false, minors: false, collegeMarks: false },
     });
     expect(reasonsOf(out).filter((r) => r.startsWith("safety"))).toEqual([]);
   });
@@ -304,7 +352,7 @@ describe("tagWithClaude", () => {
     const parse = vi.fn(async () => ({
       stop_reason: "end_turn",
       usage: { input_tokens: 1000, output_tokens: 300, cache_read_input_tokens: 800 },
-      parsed_output: { items: [{ id: "ig-1", ...verdict({ keywords: ["Shot", "shot"], moods: ["funny", "hype", "chill"] }) }, { id: "other", ...verdict() }] },
+      parsed_output: { items: [raw({ keywords: ["Shot", "shot"], moods: ["funny", "hype", "chill"] }), raw({ id: "other" })] },
     }));
     const out = await tagWithClaude([input], { messages: { parse } } as unknown as TagClient);
     const req = (parse.mock.calls[0] as unknown as [Record<string, unknown>])[0];
@@ -326,9 +374,151 @@ describe("tagWithClaude", () => {
   });
 
   it("a model verdict converts to the stored contract shape", () => {
-    const stored = toStoredVerdict({ id: "x", ...verdict({ otherSports: ["basketball", "basketball"], primarySport: "basketball" }) });
+    const stored = toStoredVerdict(raw({ otherSports: ["basketball", "basketball"], primarySport: "basketball" }));
     expect(AiTagVerdict.safeParse(stored).success).toBe(true);
     expect(stored.otherSports).toEqual([]);
+    expect(stored.rulesVersion).toBe(AI_RULES_VERSION);
     expect(buildContent([{ id: "a", caption: "c" }]).map((b) => b.type)).toEqual(["text", "text"]);
+  });
+
+  it("sends timed frames, the transcript and the audio type when the clip has them", () => {
+    const frame = { mediaType: "image/jpeg" as const, data: "AAAA" };
+    const blocks = buildContent([
+      { id: "a", caption: "c", poster: frame, frames: [{ ...frame, atSec: 0 }, { ...frame, atSec: 3 }], transcript: "[0.0] hello there", audioType: "speech", durationSec: 20 },
+    ]);
+    expect(blocks.map((b) => b.type)).toEqual(["image", "text", "image", "text", "image", "text", "text"]);
+    const text = (blocks[5] as { text: string }).text;
+    expect(text).toContain("2 frames attached above at 0s, 3s");
+    expect(text).toContain("audio type=speech");
+    expect(text).toContain("length=20s");
+    expect(text).toContain("transcript:\n[0.0] hello there");
+    expect((buildContent([{ id: "b", caption: "c" }])[0] as { text: string }).text).toContain("no transcript");
+  });
+
+  it("a poster-only clip gets no verdict on sound or timing, whatever the model said", () => {
+    const poster: TagInput = { id: "ig-1", caption: "c", poster: { mediaType: "image/jpeg", data: "AAAA" } };
+    expect(evidenceFor(poster)).toEqual({ frames: 1, transcript: false, audio: false });
+    const stored = toStoredVerdict(
+      raw({
+        safety: { profanity: false, copyrightedMusic: true, minors: true, collegeMarks: false },
+        hook: { type: "question", text: "Did it go in?", atSec: 1 },
+        keyMoments: [{ startSec: 2, endSec: 5, why: "the shot" }],
+        editNotes: { startAtSec: 1, trims: [], hasCaptions: true, thumbnailAtSec: 2, notes: "Start on the question." },
+      }),
+      poster,
+    );
+    expect(stored.safety).toEqual({ profanity: null, copyrightedMusic: null, minors: true, collegeMarks: false });
+    expect(stored.hook).toBeNull();
+    expect(stored.keyMoments).toEqual([]);
+    expect(stored.editNotes).toBeNull();
+    // Profanity written in a caption is evidence without a transcript.
+    expect(toStoredVerdict(raw({ safety: { profanity: true, copyrightedMusic: null, minors: false, collegeMarks: false } }), poster).safety.profanity).toBe(true);
+  });
+
+  it("an analysed clip keeps its timing tags, clamped to the clip's length", () => {
+    const analysed: TagInput = { id: "ig-1", caption: "c", frames: [{ mediaType: "image/jpeg", data: "AAAA", atSec: 0 }], transcript: "[0.0] hi", audioType: "music", durationSec: 10 };
+    const stored = toStoredVerdict(
+      raw({
+        safety: { profanity: false, copyrightedMusic: true, minors: false, collegeMarks: false },
+        collegeMarkSchools: [" North Carolina ", "North Carolina"],
+        hook: { type: "claim", text: " Best shot of the year ", atSec: 0.5 },
+        keyMoments: [{ startSec: 4, endSec: 30, why: "the shot" }, { startSec: 9, endSec: 9, why: "empty" }],
+        editNotes: { startAtSec: 40, trims: [{ startSec: 0, endSec: 2, why: " slow lead-in " }], hasCaptions: false, thumbnailAtSec: 5, notes: " Start later. " },
+      }),
+      analysed,
+    );
+    expect(stored.safety).toEqual({ profanity: false, copyrightedMusic: true, minors: false, collegeMarks: true });
+    expect(stored.collegeMarkSchools).toEqual(["North Carolina"]);
+    expect(stored.hook).toEqual({ type: "claim", text: "Best shot of the year", atSec: 0.5 });
+    expect(stored.keyMoments).toEqual([{ startSec: 4, endSec: 10, why: "the shot" }]);
+    expect(stored.editNotes).toEqual({ startAtSec: null, trims: [{ startSec: 0, endSec: 2, why: "slow lead-in" }], hasCaptions: false, thumbnailAtSec: 5, notes: "Start later." });
+    expect(stored.audioType).toBe("music");
+    expect(stored.evidence).toEqual({ frames: 1, transcript: true, audio: true });
+    expect(AiTagVerdict.safeParse(stored).success).toBe(true);
+  });
+
+  it("the prompt flags college marks only, and guesses only on minors", () => {
+    expect(SYSTEM).toContain("Only colleges count.");
+    expect(SYSTEM).not.toContain("thirdPartyLogos");
+    expect(SYSTEM.match(/say true when unsure/g)).toHaveLength(1);
+  });
+});
+
+describe("rules version 2", () => {
+  const tagged = (ai: Item, over: Item = {}) => applyEnrichment(row({ aiTaggedAt: "2026-12-02T00:00:00Z", aiVerdict: ai, ...over }), ctx);
+  const reasonsOf = (r: Item) => (r["qc"] as { reasons: string[] }).reasons;
+
+  it("a version 1 verdict still parses, and its logo and music guesses are dropped", () => {
+    const old = v1Verdict({ profanity: false, thirdPartyLogos: true, copyrightedMusic: true, minors: true });
+    expect(storedVerdict(old)).toBeDefined();
+    expect(safetyFrom(storedVerdict(old)!)).toEqual({ profanity: null, copyrightedMusic: null, minors: true, collegeMarks: null });
+    const out = tagged(old);
+    expect(reasonsOf(out).filter((r) => r.startsWith("safety flag"))).toEqual(["safety flag: minors on screen"]);
+    expect(reasonsOf(out)).not.toContain(MUSIC_REVIEW);
+    const clean = tagged(v1Verdict({ profanity: false, thirdPartyLogos: true, copyrightedMusic: true, minors: false }));
+    expect(baseEligibility(clean, undefined, NOW).eligible).toBe(true);
+  });
+
+  it("records the school barrier without holding the clip", () => {
+    // Example State is the poster's school and is not on the cleared list.
+    const out = tagged(verdict({ collegeMarkSchools: ["Example State", "Rival Tech"], safety: { profanity: false, copyrightedMusic: false, minors: false, collegeMarks: true } }));
+    expect(out["schoolBlock"]).toEqual({ blocked: true, schools: ["Example State", "Rival Tech"] });
+    expect((out["safety"] as Item)["collegeMarks"]).toBe(true);
+    expect(baseEligibility(out, undefined, NOW).eligible).toBe(true);
+    expect(reasonsOf(out).some((r) => /school|marks|block/i.test(r))).toBe(false);
+  });
+
+  it("only cleared schools pass the barrier; a clip with no school is not blocked", () => {
+    const policy = schoolPolicyFrom(undefined);
+    expect(schoolBlockFor(["Duke"], policy)).toEqual({ blocked: false, schools: [] });
+    expect(schoolBlockFor(["Duke University", "duke"], policy)).toEqual({ blocked: false, schools: [] });
+    expect(schoolBlockFor(["Duke", "North Carolina"], policy)).toEqual({ blocked: true, schools: ["North Carolina"] });
+    expect(schoolBlockFor([], policy)).toEqual({ blocked: false, schools: [] });
+    const wider = schoolPolicyFrom({ blockedSchools: [], distributionClearedSchools: ["Duke", "Example State"] });
+    expect(schoolBlockFor(["Example State University"], wider).blocked).toBe(false);
+  });
+
+  it("a campus channel clip is tagged by its school even before Claude sees it", () => {
+    const out = applyEnrichment(row({ source: { ...(row()["source"] as Item), authorHandle: undefined } }), { ...ctx, accountSchool: "Example State" });
+    expect(out["schoolBlock"]).toEqual({ blocked: true, schools: ["Example State"] });
+    const duke = applyEnrichment(row({ source: { ...(row()["source"] as Item), authorHandle: undefined } }), { ...ctx, accountSchool: "Duke" });
+    expect(duke["schoolBlock"]).toEqual({ blocked: false, schools: [] });
+  });
+
+  it("stores the hook, moments and edit notes from an analysed clip", () => {
+    const hook = { type: "question" as const, text: "Did it go in?", atSec: 1 };
+    const out = tagged(verdict({ hook, keyMoments: [{ startSec: 4, endSec: 7, why: "the shot" }], onScreenText: ["HALFTIME"], audioType: "speech" }));
+    expect(out["hook"]).toEqual(hook);
+    expect(out["keyMoments"]).toEqual([{ startSec: 4, endSec: 7, why: "the shot" }]);
+    expect(out["onScreenText"]).toEqual(["HALFTIME"]);
+    expect(out["audioType"]).toBe("speech");
+  });
+
+  it("a short clip with no caption leaves the tagging and title queues but keeps its safety checks", () => {
+    const bare = { ...(row()["source"] as Item), caption: "🔥", authorHandle: "someone.unknown" };
+    expect(isMinorClip(row({ duration: 9, source: bare }))).toBe(true);
+    expect(isMinorClip(row({ duration: 40, source: bare }))).toBe(false);
+    expect(isMinorClip(row({ duration: 9 }))).toBe(false);
+    expect(isMinorClip(row({ source: bare }))).toBe(false);
+    const out = tagged(verdict({ contentType: "other", safety: { profanity: true, copyrightedMusic: false, minors: false, collegeMarks: false } }), { duration: 9, source: bare });
+    expect(reasonsOf(out)).toEqual(["safety flag: profanity"]);
+    const long = tagged(verdict({ contentType: "other" }), { duration: 40, source: bare });
+    expect(reasonsOf(long)).toEqual(expect.arrayContaining(["content type other", "unresolved handles", "title needs writing"]));
+  });
+
+  it("retires a multi-sport label once Claude has seen the clip, staff label or not", () => {
+    const out = tagged(verdict({ primarySport: "basketball", otherSports: ["swim-dive"] }), { sport: "multi-sport", overrides: ["sport", "contentType"], contentType: "skit-humor" });
+    expect(out["sport"]).toBe("basketball");
+    expect(out["sports"]).toEqual(["basketball", "swim-dive"]);
+    expect(out["overrides"]).toEqual(["contentType"]);
+    const untouched = applyEnrichment(row({ sport: "multi-sport", overrides: ["sport"] }), ctx);
+    expect(untouched["sport"]).toBe("multi-sport");
+  });
+
+  it("knows which rows were tagged under older rules", () => {
+    expect(taggedUnderOldRules({})).toBe(false);
+    expect(taggedUnderOldRules({ aiTaggedAt: "2026-12-02T00:00:00Z" })).toBe(true);
+    expect(taggedUnderOldRules({ aiTaggedAt: "2026-12-02T00:00:00Z", aiRulesVersion: 1 })).toBe(true);
+    expect(taggedUnderOldRules({ aiTaggedAt: "2026-12-16T00:00:00Z", aiRulesVersion: AI_RULES_VERSION })).toBe(false);
   });
 });

@@ -48,13 +48,21 @@ export const DashboardLibraryItem = z.object({
   /** where the clip was filmed (game, practice, campus, ...) */
   setting: z.string().nullable(),
   moods: z.array(z.string()),
-  /** partner safety flags; null means not checked yet */
+  /**
+   * Safety flags; null means not checked yet. `third_party_logos` is retired
+   * and always null; `college_marks` replaces it.
+   */
   safety: z.object({
     profanity: z.boolean().nullable(),
     third_party_logos: z.boolean().nullable(),
     copyrighted_music: z.boolean().nullable(),
     minors: z.boolean().nullable(),
+    college_marks: z.boolean().nullable(),
   }),
+  /** a school on the clip is not cleared for outside distribution; null when not worked out yet. Recorded, not enforced. */
+  school_blocked: z.boolean().nullable(),
+  /** the schools behind `school_blocked`, display form */
+  blocked_schools: z.array(z.string()),
   /** staff tags set in the admin tool (the content API sends them as partner tags) */
   tags: z.array(z.string()),
   /** "episode" | "clip" | "short", as the content API reports it (unset = clip) */

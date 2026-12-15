@@ -31,11 +31,13 @@ open, series or channel licensed, asset type licensed) are applied by the
 API, the feed builder and the admin surfaces. `toPartnerAsset` turns a row
 into the asset a partner sees; the Media RSS and JSON writers format that.
 
-Safety flags (`safety` on the row: profanity, third-party logos,
-copyrighted music, minors on screen) come from the Claude tagging pass or a
-person. A flag set to true adds a `safety flag: ...` reason and holds the
-clip off every partner until a person clears it. An unchecked flag (null or
-absent) holds nothing back.
+Safety flags (`safety` on the row) come from the Claude tagging pass or a
+person. Two of them hold: profanity and minors on screen. Either set to
+true adds a `safety flag: ...` reason and holds the clip off every partner
+until a person clears it. An unchecked flag (null or absent) holds nothing
+back. Music with no speech over it only asks for a review. College marks
+and the school barrier (`schoolBlock`) are recorded on the row and hold
+nothing; see `docs/content-foundation.md`.
 
 Each asset carries its classification twice. The single `sport`, `school`
 and `contentType` fields are the primary values and are unchanged. The
