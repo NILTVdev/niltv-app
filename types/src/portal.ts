@@ -436,6 +436,40 @@ export const MemberAddRequest = z.object({
 });
 export type MemberAddRequest = z.infer<typeof MemberAddRequest>;
 
+/**
+ * Someone staff added who has no confirmed niltv.com account yet
+ * (PORTAL#INVITES / EMAIL#{email}). They get an email to create one on
+ * niltv.com, and their first portal sign-in with this address makes them a
+ * member with these details.
+ */
+export const MemberInvite = z.object({
+  email: z.string(),
+  role: PortalRole,
+  name: z.string().optional(),
+  note: z.string().optional(),
+  desks: z.array(Desk).default([]),
+  campus: z.string().optional(),
+  sport: z.string().optional(),
+  invitedBySub: z.string(),
+  invitedByName: z.string().optional(),
+  invitedAt: IsoDate,
+  /** when the invite email was last queued; resends wait INVITE_RESEND_MS */
+  queuedAt: IsoDate.optional(),
+  /** when an invite email really went out */
+  sentAt: IsoDate.optional(),
+});
+export type MemberInvite = z.infer<typeof MemberInvite>;
+
+/** POST /v1/members answers 202 with this when the email has no account yet. */
+export const MemberInviteResponse = z.object({ invite: MemberInvite });
+export type MemberInviteResponse = z.infer<typeof MemberInviteResponse>;
+
+export const MemberInvitesResponse = z.object({ invites: z.array(MemberInvite) });
+export type MemberInvitesResponse = z.infer<typeof MemberInvitesResponse>;
+
+/** A member invite email goes out at most once an hour per address. */
+export const INVITE_RESEND_MS = 60 * 60 * 1000;
+
 export const MemberUpdateRequest = z.object({
   role: PortalRole.optional(),
   status: PortalMemberStatus.optional(),

@@ -2,8 +2,12 @@
  * Portal members and settings (portal API):
  *
  *   GET   /v1/members          roster: athletes, guests, staff (staff + admin)
- *   POST  /v1/members          give an existing niltv.com account access
+ *   POST  /v1/members          give an existing niltv.com account access, or
+ *                              invite an email with no account yet (202)
  *                              (guests: staff + admin; any other role: admin)
+ *   GET   /v1/invites          people invited who have not signed in yet (staff + admin)
+ *   POST  /v1/invites/{email}/resend   send the invite email again (once an hour)
+ *   DELETE /v1/invites/{email} cancel an invite
  *   PATCH /v1/members/{sub}    edit a member (see canEdit for who may change what)
  *   GET   /v1/athletes/pending accepted athletes with no account yet (staff + admin)
  *   POST  /v1/athletes/pending/{id}/invite   send the invite now (admin; once a day each)
@@ -17,6 +21,9 @@ import {
   ApiError,
   ApplicantsResponse,
   MemberAddRequest,
+  type MemberInvite,
+  MemberInviteResponse,
+  MemberInvitesResponse,
   MemberListResponse,
   MemberUpdateRequest,
   PendingAthletesResponse,
@@ -38,6 +45,14 @@ import { createMember, getMember, getSettings, listMembers, putMember, putSettin
 import { siteSignupUrl } from "../../lib/portal/emails";
 import { enqueue, enqueueOrThrow } from "../../lib/portal/notify";
 import { claimInvite, deletePending, getPending, listPending, releaseInvite } from "../../lib/portal/pending";
+import {
+  claimInviteSend,
+  deleteInvite,
+  getInvite,
+  listInvites,
+  releaseInviteSend,
+  saveInvite,
+} from "../../lib/portal/invites";
 import { badRequest, notFound, ok, portalHandler } from "../../lib/portal/router";
 
 type MemberUpdate = ReturnType<typeof MemberUpdateRequest.parse>;
@@ -79,6 +94,41 @@ export function canAdd(caller: Caller, role: PortalMember["role"], existing?: Po
   return true;
 }
 
+/** An address from a path: API Gateway may hand it over still encoded. */
+function emailParam(raw: string): string | undefined {
+  let value = raw;
+  try {
+    value = decodeURIComponent(raw);
+  } catch {
+    return undefined;
+  }
+  value = value.trim().toLowerCase();
+  return value.includes("@") && value.length <= 254 ? value : undefined;
+}
+
+/**
+ * Queue the invite email unless one went out in the last hour. Returns
+ * "sent", "wait" (too soon) or "failed" (queueing failed; the hold is released).
+ */
+async function sendInvite(email: string, at: Date): Promise<"sent" | "wait" | "failed"> {
+  if (!(await claimInviteSend(email, at))) return "wait";
+  try {
+    // Starting over: a sign-up left unfinished on this address would block
+    // them. One started in the last hour may be in progress, so it stays.
+    const stale = (await lookupEmail(email)).unfinished.filter((u) => at.getTime() - u.createdAt.getTime() >= 60 * 60 * 1000);
+    await deleteUnfinished(stale);
+    await enqueueOrThrow({ type: "member.invite", email });
+    return "sent";
+  } catch (err) {
+    console.error("portal: invite not queued", email, err);
+    await releaseInviteSend(email, at);
+    return "failed";
+  }
+}
+
+const inviteFailed = () =>
+  json(503, ApiError.parse({ error: "TRY_AGAIN", message: "The invite is saved but the email did not go out. Use Resend in a minute." }));
+
 export const handler = portalHandler({
   "GET /v1/members": async ({ caller }) => {
     if (!can(caller, "viewRoster")) return denied();
@@ -91,7 +141,26 @@ export const handler = portalHandler({
     if (!canAdd(caller, req.role)) return denied();
 
     const account = await findAccountByEmail(req.email);
-    if (!account) return noAccountResult();
+    if (!account) {
+      // No account yet: save who they will be and email them a link to create one.
+      const at = new Date();
+      const invite: MemberInvite = await saveInvite({
+        email: req.email,
+        role: req.role,
+        ...(req.name ? { name: req.name } : {}),
+        ...(req.note ? { note: req.note } : {}),
+        desks: isStaffRole(req.role) ? (req.desks ?? []) : [],
+        ...(req.role === "athlete" && req.campus ? { campus: req.campus } : {}),
+        ...(req.role === "athlete" && req.sport ? { sport: req.sport } : {}),
+        invitedBySub: caller.sub,
+        invitedByName: caller.member.name,
+        invitedAt: at.toISOString(),
+      });
+      audit(caller.sub, "member.invite", invite.email, { after: invite });
+      const sent = await sendInvite(invite.email, at);
+      if (sent === "failed") return inviteFailed();
+      return ok(MemberInviteResponse.parse({ invite: (await getInvite(invite.email)) ?? invite }), 202);
+    }
     const existing = await getMember(account.sub);
     if (existing && existing.status === "active") {
       return conflictResult("CONFLICT", `${existing.name} already has portal access as ${existing.role}.`);
@@ -118,6 +187,8 @@ export const handler = portalHandler({
     if (existing) await putMember(member);
     else if (!(await createMember(member))) return conflictResult("CONFLICT", "That account was just added. Refresh the list.");
     audit(caller.sub, "member.add", member.sub, { before: existing, after: member });
+    // An invite left from before they had an account is settled now.
+    await deleteInvite(account.email);
 
     await syncChannelMemberships(member);
     if ((await getSettings()).welcomeEmail) await enqueue({ type: "welcome", sub: member.sub });
@@ -176,6 +247,35 @@ export const handler = portalHandler({
   "GET /v1/athletes/pending": async ({ caller }) => {
     if (!can(caller, "viewRoster")) return denied();
     return ok(PendingAthletesResponse.parse({ pending: await listPending() }));
+  },
+
+  "GET /v1/invites": async ({ caller }) => {
+    if (!can(caller, "viewRoster")) return denied();
+    const invites = await listInvites();
+    // Staff who manage only guests see only guest invites.
+    return ok(MemberInvitesResponse.parse({ invites: invites.filter((i) => canAdd(caller, i.role)) }));
+  },
+
+  "POST /v1/invites/{email}/resend": async ({ caller, param }) => {
+    const email = emailParam(param("email"));
+    const invite = email ? await getInvite(email) : undefined;
+    if (!invite) return notFound();
+    if (!canAdd(caller, invite.role)) return denied();
+    const sent = await sendInvite(invite.email, new Date());
+    if (sent === "wait") return conflictResult("CONFLICT", `An invite already went to ${invite.email} in the last hour.`);
+    if (sent === "failed") return inviteFailed();
+    audit(caller.sub, "member.invite.resend", invite.email);
+    return ok(MemberInviteResponse.parse({ invite: (await getInvite(invite.email)) ?? invite }));
+  },
+
+  "DELETE /v1/invites/{email}": async ({ caller, param }) => {
+    const email = emailParam(param("email"));
+    const invite = email ? await getInvite(email) : undefined;
+    if (!invite) return notFound();
+    if (!canAdd(caller, invite.role)) return denied();
+    await deleteInvite(invite.email);
+    audit(caller.sub, "member.invite.cancel", invite.email, { before: invite });
+    return ok({ ok: true });
   },
 
   "POST /v1/athletes/pending/{id}/invite": async ({ caller, param }) => {

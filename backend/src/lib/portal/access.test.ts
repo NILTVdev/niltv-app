@@ -2,13 +2,15 @@ import { PORTAL_ATTENDED_HEADER, PORTAL_PERMISSIONS, desksFor, portalCan } from 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const sendMock = vi.hoisted(() => vi.fn());
+const joinMock = vi.hoisted(() => vi.fn());
+vi.mock("./join", () => ({ joinOnFirstSignIn: joinMock }));
 
 vi.mock("../db", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../db")>();
   return { ...actual, getDocClient: () => ({ send: sendMock }) };
 });
 
-import { authorize } from "./access";
+import { authorize, verifiedEmailOf } from "./access";
 
 const event = (sub?: string, attended = true) =>
   ({
@@ -28,6 +30,44 @@ const row = (over: Record<string, unknown>) => ({
     createdAt: "2026-10-01T00:00:00.000Z",
     ...over,
   },
+});
+
+const withEmail = (sub: string, email: string, verified: unknown) =>
+  ({
+    headers: {},
+    requestContext: { authorizer: { jwt: { claims: { sub, email, email_verified: verified } } } },
+  }) as never;
+
+describe("first sign-in join", () => {
+  beforeEach(() => {
+    sendMock.mockReset();
+    joinMock.mockReset();
+    process.env.TABLE_NAME = "niltv-test";
+  });
+
+  it("reads the email only when Cognito verified it", () => {
+    expect(verifiedEmailOf(withEmail("u-1", " Casey@Example.com", "true"))).toBe("casey@example.com");
+    expect(verifiedEmailOf(withEmail("u-1", "casey@example.com", true))).toBe("casey@example.com");
+    expect(verifiedEmailOf(withEmail("u-1", "casey@example.com", "false"))).toBeUndefined();
+    expect(verifiedEmailOf(withEmail("u-1", "not-an-email", "true"))).toBeUndefined();
+  });
+
+  it("lets in an account that joins on its first request", async () => {
+    sendMock.mockResolvedValueOnce({});
+    joinMock.mockResolvedValueOnce(row({ sub: "u-1" }).Item);
+    const out = await authorize(withEmail("u-1", "casey@example.com", "true"));
+    expect(joinMock).toHaveBeenCalledWith({ sub: "u-1", email: "casey@example.com" });
+    expect("caller" in out && out.caller.sub).toBe("u-1");
+  });
+
+  it("tries no join with an unverified email, or for an existing member", async () => {
+    sendMock.mockResolvedValueOnce({});
+    const out = await authorize(withEmail("u-1", "casey@example.com", "false"));
+    expect("response" in out && out.response.statusCode).toBe(403);
+    sendMock.mockResolvedValueOnce(row({ status: "ready" }));
+    await authorize(withEmail("u-1", "casey@example.com", "true"));
+    expect(joinMock).not.toHaveBeenCalled();
+  });
 });
 
 describe("authorize", () => {

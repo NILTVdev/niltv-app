@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inviteFromUrl, siteSignupUrl } from "./signup";
+import { inviteFromUrl, latestBirthdate, returnFromSite } from "./signup";
 
 describe("inviteFromUrl", () => {
   it("reads the address from an old invite link", () => {
@@ -9,8 +9,13 @@ describe("inviteFromUrl", () => {
     });
   });
 
-  it("works with no address and a trailing slash", () => {
-    expect(inviteFromUrl("/create-account/", "")).toEqual({ create: true, email: "" });
+  it("is plain sign-in without an address", () => {
+    expect(inviteFromUrl("/create-account/", "")).toEqual({ create: false, email: "" });
+    expect(inviteFromUrl("/create-account", "?email=not-an-address")).toEqual({ create: false, email: "" });
+  });
+
+  it("takes a trailing slash and lowercases the address", () => {
+    expect(inviteFromUrl("/create-account/", "?email=Casey%40Example.com")).toEqual({ create: true, email: "casey@example.com" });
   });
 
   it("ignores every other path", () => {
@@ -19,12 +24,18 @@ describe("inviteFromUrl", () => {
   });
 });
 
-describe("siteSignupUrl", () => {
-  it("points at the niltv.com sign-up box", () => {
-    expect(siteSignupUrl()).toBe("https://niltv.com/?account=create");
+describe("returnFromSite", () => {
+  it("reads the address niltv.com sends back after sign-up", () => {
+    expect(returnFromSite("?from=niltv&email=casey%40example.com")).toEqual({ back: true, email: "casey@example.com" });
   });
 
-  it("carries the address, encoded", () => {
-    expect(siteSignupUrl("jordan+nil@example.edu")).toBe("https://niltv.com/?account=create&email=jordan%2Bnil%40example.edu");
+  it("ignores an address without the marker", () => {
+    expect(returnFromSite("?email=casey@example.com")).toEqual({ back: false, email: "" });
+  });
+});
+
+describe("latestBirthdate", () => {
+  it("is today, that many years back", () => {
+    expect(latestBirthdate(13, new Date(2026, 11, 15, 9))).toBe("2013-12-15");
   });
 });

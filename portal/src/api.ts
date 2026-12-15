@@ -26,6 +26,9 @@ import {
   HideMessageRequest,
   InboxResponse,
   MemberAddRequest,
+  type MemberInvite,
+  MemberInviteResponse,
+  MemberInvitesResponse,
   MemberListResponse,
   MemberUpdateRequest,
   MessagesResponse,
@@ -226,6 +229,11 @@ function bodyOf<S extends z.ZodTypeAny>(schema: S, input: z.input<S>): z.output<
 
 const enc = encodeURIComponent;
 
+/** POST /v1/members: the member when the account exists, else the invite that went out. */
+export type MemberAddResult = { kind: "member"; member: PortalMember } | { kind: "invite"; invite: MemberInvite };
+
+const MemberAddResponse = z.union([MemberInviteResponse, PortalMember]);
+
 export type SendResult = { message: PortalMessage; duplicate: false } | { duplicate: true };
 
 export const api = {
@@ -244,8 +252,13 @@ export const api = {
 
   /* members and settings */
   members: () => request("GET", "/v1/members", MemberListResponse),
-  addMember: (input: z.input<typeof MemberAddRequest>) =>
-    request("POST", "/v1/members", PortalMember, bodyOf(MemberAddRequest, input)),
+  addMember: async (input: z.input<typeof MemberAddRequest>): Promise<MemberAddResult> => {
+    const out = await request("POST", "/v1/members", MemberAddResponse, bodyOf(MemberAddRequest, input));
+    return "invite" in out ? { kind: "invite", invite: out.invite } : { kind: "member", member: out };
+  },
+  invites: () => request("GET", "/v1/invites", MemberInvitesResponse),
+  resendInvite: (email: string) => request("POST", `/v1/invites/${enc(email)}/resend`, MemberInviteResponse),
+  cancelInvite: (email: string) => requestOk("DELETE", `/v1/invites/${enc(email)}`),
   updateMember: (sub: string, input: z.input<typeof MemberUpdateRequest>) =>
     request("PATCH", `/v1/members/${enc(sub)}`, PortalMember, bodyOf(MemberUpdateRequest, input)),
   applicants: () => request("GET", "/v1/athletes/applicants", ApplicantsResponse),

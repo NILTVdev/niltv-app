@@ -11,6 +11,7 @@ import { formatSeen, formatShortDate } from "../lib/time";
 import { patchMember, qk, useMembers, useOpenDesk } from "../queries";
 import { Empty, ErrorNote, Loading, PageHead, Pill } from "../ui/bits";
 import { useMe } from "../ui/me";
+import { PendingInvites, useAfterAdd } from "../ui/Invites";
 import { useToast } from "../ui/Toast";
 
 export function Guests() {
@@ -66,6 +67,7 @@ export function Guests() {
           </table>
         </div>
       ) : null}
+      <PendingInvites roles={["guest"]} title="Invited guests" />
     </>
   );
 }
@@ -155,17 +157,14 @@ function AddGuest({ onDone }: { onDone: () => void }) {
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
 
+  const afterAdd = useAfterAdd((name) => `${name} can sign in now.`);
   const add = useMutation({
     mutationFn: (input: ReturnType<typeof MemberAddRequest.parse>) => api.addMember(input),
-    onSuccess: (member) => {
-      qc.setQueryData<MemberListResponse>(qk.members, (old) =>
-        old ? { members: [...old.members.filter((m) => m.sub !== member.sub), member] } : old,
-      );
-      void qc.invalidateQueries({ queryKey: qk.members });
-      toast(`${member.name} can sign in now.`);
+    onSuccess: (result) => {
+      afterAdd(result);
       onDone();
     },
-    // NO_ACCOUNT and CONFLICT messages come from the server; show them as they are.
+    // CONFLICT and TRY_AGAIN messages come from the server; show them as they are.
     onError: (err) => setError(errorText(err)),
   });
 
@@ -186,7 +185,7 @@ function AddGuest({ onDone }: { onDone: () => void }) {
     <div className="panel">
       <form onSubmit={submit} noValidate aria-labelledby="add-guest-h">
         <h3 id="add-guest-h">Add guest</h3>
-        <p className="note">They need a niltv.com account first. Use the email they signed up with.</p>
+        <p className="note">Use the email they sign in to niltv.com with. No account yet? We email them a link to make one, and they join when they first sign in.</p>
         <div className="two">
           <div className="field">
             <label htmlFor="ag-email">Email</label>

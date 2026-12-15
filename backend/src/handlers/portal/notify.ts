@@ -63,6 +63,7 @@ import { unsubscribeLinks } from "../../lib/portal/unsubscribe";
 import { claimSend, markSent, releaseSend } from "../../lib/portal/sent";
 import { deskRecipients, deskStaff, getMember, getMembers, getSettings, listMembers } from "../../lib/portal/members";
 import { eventReplies, hasAnswered } from "../../lib/portal/events";
+import { getInvite, markInviteMailed } from "../../lib/portal/invites";
 import { getPending, markInviteSent } from "../../lib/portal/pending";
 import type { PortalNotice } from "../../lib/portal/notify";
 import {
@@ -601,11 +602,43 @@ async function inviteNotice(applicationId: number, now: Date): Promise<void> {
       `To get in, create your free niltv.com account with this email address: ${row.email}`,
       "Use this exact address. That is how we connect the account to your athlete record. The same account signs you in to the portal.",
     ],
-    button: { label: "Create your account", path: siteSignupUrl(row.email) },
+    button: { label: "Create your account", path: siteSignupUrl(row.email, { thenPortal: true }) },
     tail: "You get this because you were accepted as a NIL TV athlete.",
   });
   if (sent) await markInviteSent(applicationId, now);
   else if (!isTestAddress(row.email)) throw new Error(`invite email failed for application ${applicationId}`);
+}
+
+const ROLE_INVITE_LINES: Record<PortalMember["role"], string> = {
+  athlete: "The portal is where athletes message the team, check the schedule and see internal postings.",
+  guest: "The portal is where you message the NIL TV team and see what you are working on together.",
+  staff: "The portal is where the NIL TV team works with athletes: messages, the schedule and postings.",
+  admin: "The portal is where the NIL TV team works with athletes: messages, the schedule and postings.",
+};
+
+/**
+ * The ask to create an account, for someone staff added before they had one.
+ * The niltv.com link sends them back to the portal once the account exists;
+ * their first sign-in there with this address lets them in. A failed send
+ * throws so SQS retries it.
+ */
+async function memberInviteNotice(email: string, now: Date): Promise<void> {
+  const invite = await getInvite(email);
+  if (!invite) return; // Cancelled, or they joined in the meantime.
+  const sent = await send(invite.email, {
+    subject: "You are invited to the NIL TV Portal",
+    heading: "Your portal is waiting",
+    lead: `${invite.invitedByName ?? "The NIL TV team"} added you to the NIL TV Portal.`,
+    paragraphs: [
+      ROLE_INVITE_LINES[invite.role],
+      `To get in, create your free niltv.com account with this email address: ${invite.email}`,
+      "Use this exact address. That is how we connect the account to your invite. When the account is ready you go straight to the portal, and the same account signs you in there.",
+    ],
+    button: { label: "Create your account", path: siteSignupUrl(invite.email, { thenPortal: true }) },
+    tail: "You get this because someone on the NIL TV team added you to the portal.",
+  });
+  if (sent) await markInviteMailed(invite.email, now);
+  else if (!isTestAddress(invite.email)) throw new Error("member invite email failed");
 }
 
 export async function handleNotice(notice: PortalNotice, now: Date = new Date()): Promise<void> {
@@ -636,6 +669,8 @@ export async function handleNotice(notice: PortalNotice, now: Date = new Date())
       return welcomeNotice(notice.sub);
     case "invite":
       return inviteNotice(notice.applicationId, now);
+    case "member.invite":
+      return memberInviteNotice(notice.email, now);
   }
 }
 

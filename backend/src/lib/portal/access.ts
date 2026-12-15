@@ -13,6 +13,7 @@
 import { ApiError, PORTAL_ATTENDED_HEADER, type PortalMember, type PortalPermission, portalCan } from "@niltv/types";
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyStructuredResultV2 } from "aws-lambda";
 import { json, unauthorized } from "../http";
+import { joinOnFirstSignIn } from "./join";
 import { getMember, touchSeen } from "./members";
 
 export type Result = APIGatewayProxyStructuredResultV2;
@@ -35,13 +36,35 @@ export function subOf(event: APIGatewayProxyEventV2WithJWTAuthorizer): string | 
   return typeof sub === "string" && sub.length > 0 ? sub : undefined;
 }
 
+const claimsOf = (event: APIGatewayProxyEventV2WithJWTAuthorizer): Record<string, unknown> =>
+  (event.requestContext?.authorizer?.jwt?.claims ?? {}) as Record<string, unknown>;
+
+/** The ID token's email, only when Cognito marks it verified. */
+export function verifiedEmailOf(event: APIGatewayProxyEventV2WithJWTAuthorizer): string | undefined {
+  const claims = claimsOf(event);
+  const email = claims["email"];
+  const verified = claims["email_verified"];
+  if (typeof email !== "string" || !email.includes("@")) return undefined;
+  return verified === true || verified === "true" ? email.trim().toLowerCase() : undefined;
+}
+
+const nameClaim = (event: APIGatewayProxyEventV2WithJWTAuthorizer): { name?: string } => {
+  const name = claimsOf(event)["name"];
+  return typeof name === "string" && name.trim() ? { name: name.trim() } : {};
+};
+
 /** Resolve the caller to an active member, or the response that refuses them. */
 export async function authorize(
   event: APIGatewayProxyEventV2WithJWTAuthorizer,
 ): Promise<{ caller: Caller } | { response: Result }> {
   const sub = subOf(event);
   if (!sub) return { response: unauthorized() };
-  const member = await getMember(sub);
+  let member = await getMember(sub);
+  if (!member) {
+    // First sign-in: an invite or a pending athlete with this verified email joins now.
+    const email = verifiedEmailOf(event);
+    if (email) member = await joinOnFirstSignIn({ sub, email, ...nameClaim(event) });
+  }
   if (!member || member.status !== "active") {
     return { response: denied("NOT_MEMBER", "This account does not have portal access yet.") };
   }
