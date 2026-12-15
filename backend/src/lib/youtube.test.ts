@@ -15,6 +15,7 @@ import {
   youtubeOnlyRow,
   ytOrientation,
   ytRowTitle,
+  ytRowTitleFor,
   type SiteClip,
   type YtVideo,
 } from "./youtube";
@@ -116,8 +117,9 @@ describe("YouTube Data API parsing", () => {
 });
 
 describe("text matching", () => {
-  it("drops hashtags, handles, emoji and filler words", () => {
-    expect(normText("MEDIA DAY 💙 #freshmen @duke on NIL TV")).toBe("media day");
+  it("drops hashtags, emoji, apostrophes and filler words, and keeps handles as names", () => {
+    expect(normText("MEDIA DAY 💙 #freshmen @duke on NIL TV")).toBe("media day duke");
+    expect(normText("You’re coming to TBTV")).toBe("youre coming");
   });
 
   it("scores identical text 1 and unrelated text low", () => {
@@ -158,7 +160,7 @@ describe("planYoutubeSync", () => {
 
   it("parks a middling match for staff instead of linking or creating", () => {
     const plan = planYoutubeSync(
-      [video({ id: YT_A, title: "Duke soccer media day freshmen vlog" })],
+      [video({ id: YT_A, title: "Duke soccer media day freshmen vlog", durationSec: 40 })],
       true,
       [clip({ id: "ig-1", title: "Media day", description: "freshmen soccer duke" })],
       NOW,
@@ -181,6 +183,12 @@ describe("planYoutubeSync", () => {
     expect(old.create.map((v) => v.id)).toEqual([YT_A]);
     const young = planYoutubeSync([video({ id: YT_A, title: "Protein quesadilla for college athletes", publishedAt: fresh })], true, [], NOW);
     expect(young.create).toEqual([]);
+  });
+
+  it("only adds uploads published April 2026 onward", () => {
+    const old = video({ id: YT_A, title: "Live with Maestro tonight", publishedAt: "2026-03-31T23:00:00.000Z" });
+    const fresh = video({ id: YT_B, title: "Protein quesadilla for college athletes", publishedAt: "2026-04-01T00:00:00.000Z" });
+    expect(planYoutubeSync([old, fresh], true, [], NOW).create.map((v) => v.id)).toEqual([YT_B]);
   });
 
   it("never re-creates a yt- row, live or tombstoned", () => {
@@ -242,6 +250,64 @@ describe("planYoutubeSync", () => {
     expect(plan.clearCandidate).toEqual(["ig-1"]);
   });
 
+  it("accepts a few seconds of outro or trim as the same video", () => {
+    const plan = planYoutubeSync([video({ id: YT_A, durationSec: 157 })], true, [clip({ id: "ig-1", durationSec: 154 })], NOW);
+    expect(plan.link.map((l) => l.clipId)).toEqual(["ig-1"]);
+  });
+
+  it("does not add a re-upload or a Short of a clip that is already linked", () => {
+    const plan = planYoutubeSync(
+      [video({ id: YT_A }), video({ id: YT_B, publishedAt: "2026-12-11T17:00:00.000Z" })],
+      true,
+      [clip({ id: "ig-1", youtubeId: YT_A })],
+      NOW,
+      new Map([["ig-1", "vertical"]]),
+    );
+    expect(plan).toMatchObject({ link: [], unsure: [], create: [] });
+  });
+
+  it("adds the longer full version as its own episode", () => {
+    const full = video({ id: YT_B, durationSec: 432, orientation: "horizontal" });
+    const plan = planYoutubeSync([video({ id: YT_A, durationSec: 26 }), full], true, [clip({ id: "ig-1", durationSec: 26 })], NOW);
+    expect(plan.link).toEqual([{ clipId: "ig-1", youtubeId: YT_A, orientation: "vertical", score: 1 }]);
+    expect(plan.create.map((v) => v.id)).toEqual([YT_B]);
+  });
+
+  it("moves an automatic link from the long version to the same-length copy", () => {
+    const plan = planYoutubeSync(
+      [video({ id: YT_A, durationSec: 26 }), video({ id: YT_B, durationSec: 432, orientation: "horizontal" })],
+      true,
+      [clip({ id: "ig-1", durationSec: 26, youtubeId: YT_B })],
+      NOW,
+    );
+    expect(plan.link).toEqual([{ clipId: "ig-1", youtubeId: YT_A, orientation: "vertical", score: 1, from: YT_B }]);
+    expect(plan.create.map((v) => v.id)).toEqual([YT_B]);
+  });
+
+  it("never moves a staff link", () => {
+    const plan = planYoutubeSync(
+      [video({ id: YT_A, durationSec: 26 }), video({ id: YT_B, durationSec: 432 })],
+      true,
+      [clip({ id: "ig-1", durationSec: 26, youtubeId: YT_B, youtubeLinkBy: "staff" })],
+      NOW,
+    );
+    expect(plan.link).toEqual([]);
+  });
+
+  it("never links template titles that differ only in the name", () => {
+    const finalists = ["Keely Eslinger", "Kayliah Love", "Jaylin Lott"].map((name, i) =>
+      video({ id: `FINALIST00${i}`, title: `Meet your NIL STAR finalist, ${name}`, durationSec: 66 }),
+    );
+    const plan = planYoutubeSync(finalists, true, [clip({ id: "ig-1", title: "Meet your NIL STAR finalist, Mia Girgis", durationSec: 66 })], NOW);
+    expect(plan.link).toEqual([]);
+  });
+
+  it("asks for near-exact words before linking a one- or two-word title", () => {
+    const media = [video({ id: YT_A, title: "MEDIA DAY #duke", durationSec: 8 })];
+    expect(planYoutubeSync(media, true, [clip({ id: "ig-1", title: "hi media day!", durationSec: 9 })], NOW).link).toEqual([]);
+    expect(planYoutubeSync(media, true, [clip({ id: "ig-1", title: "Media day", durationSec: 8 })], NOW).link).toHaveLength(1);
+  });
+
   it("reads rows from the table shape", () => {
     const c = siteClipFrom({
       PK: "CONTENT#ig-1",
@@ -279,6 +345,49 @@ describe("YouTube-only rows", () => {
 
   it("never leaves a blank title", () => {
     expect(ytRowTitle("#duke #shorts")).toBe("NIL TV");
+  });
+
+  it("falls back to the description, then to a title that waits for staff", () => {
+    expect(ytRowTitleFor({ title: "#soccer #d1", description: "\n#tag\nPreseason testing day\n", orientation: "vertical" })).toEqual({
+      title: "Preseason testing day",
+      fromChannel: false,
+    });
+    expect(ytRowTitleFor({ title: "#soccer #d1", description: "#more #tags", orientation: "vertical" })).toEqual({
+      title: "NIL TV Short",
+      fromChannel: true,
+    });
+    const row = youtubeOnlyRow(video({ id: YT_A, title: "#soccer #womenssoccer", description: "" }), NOW);
+    expect(row["titleSource"]).toBe("channel");
+    expect((row["qc"] as { reasons: string[] }).reasons).toContain("title needs writing");
+  });
+
+  it("treats a reworded title on an identical length as the same video", () => {
+    const plan = planYoutubeSync(
+      [
+        video({ id: YT_A, title: "Macaylee Nelson Shows How To Land A Back Tuck", durationSec: 32 }),
+        // more uploads with the same words, so they are not rare on this channel
+        video({ id: YT_B, title: "Macaylee Nelson shows how to land a back tuck, full lesson", durationSec: 400 }),
+        video({ id: "CCCCCCCCCCC", title: "Macaylee Nelson shows how to land a back tuck again", durationSec: 500 }),
+      ],
+      true,
+      [clip({ id: "ig-1", title: "How To Land A Back Tuck ft. Macaylee Nelson", durationSec: 32 })],
+      NOW,
+    );
+    expect(plan.link.map((l) => l.clipId)).toEqual(["ig-1"]);
+  });
+
+  it("does not add a reworded re-upload of a clip that is already linked", () => {
+    const plan = planYoutubeSync(
+      [
+        video({ id: YT_A, title: "How To Land A Back Tuck ft. Macaylee Nelson", durationSec: 32 }),
+        video({ id: YT_B, title: "Macaylee Nelson Shows How To Land A Back Tuck", durationSec: 32 }),
+      ],
+      true,
+      [clip({ id: "ig-1", title: "How To Land A Back Tuck ft. Macaylee Nelson", durationSec: 32, youtubeId: YT_A })],
+      NOW,
+      new Map([["ig-1", "vertical"]]),
+    );
+    expect(plan).toMatchObject({ link: [], unsure: [], create: [] });
   });
 });
 

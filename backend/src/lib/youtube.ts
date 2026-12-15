@@ -32,6 +32,7 @@ import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 import { PutCommand, ScanCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { Content, YOUTUBE_MATCH_UNSURE, type Orientation } from "@niltv/types";
 import { channelContentGsi1Pk, contentKey, contentTombstone, getDocClient, profileKey } from "./db";
+import { qcFor } from "./enrich";
 import type { Item } from "./shape";
 
 const CONTENT_PK_PREFIX = "CONTENT#";
@@ -49,10 +50,25 @@ export const YT_ROW_ATHLETE = "p-niltv";
 export const AUTO_TEXT = 0.85;
 /** At or above with no length to compare: link only if it is the single such clip. */
 export const AUTO_TEXT_NO_DURATION = 0.95;
+/** At or above with lengths equal to the second: the same video under a reworded title. */
+export const SAME_LENGTH_TEXT = 0.7;
+/** Share of our title's words the YouTube copy must carry (title or description) to link alone. */
+export const BACK_COVERAGE = 0.6;
+/** A title word used by at most this many uploads counts as distinctive (a name). */
+export const RARE_TITLE_DOCS = 2;
 /** At or above (and not linked): ask staff. Below: not the same video. */
 export const UNSURE_TEXT = 0.6;
-/** Lengths further apart than this are different videos. */
-export const DURATION_TOLERANCE_SEC = 2;
+/** Lengths agree within this many seconds, or LENGTH_TOLERANCE_SHARE of the longer one. */
+export const DURATION_TOLERANCE_SEC = 3;
+export const LENGTH_TOLERANCE_SHARE = 0.08;
+/** A YouTube video this many times longer than a matching clip is its full version: new content. */
+export const FULL_VERSION_RATIO = 1.5;
+/**
+ * Uploads published before this never get a YouTube-only row (product decision:
+ * only content posted April 2026 onward; the channel's older livestreams and
+ * uploads stay on YouTube). Linking existing site clips is not limited by it.
+ */
+export const CREATE_SINCE = "2026-04-01T00:00:00.000Z";
 /** A new upload waits this long for its site copy to arrive before it gets its own row. */
 export const CREATE_GRACE_HOURS = 6;
 
@@ -179,7 +195,7 @@ export function toYtVideo(v: Record<string, unknown>): YtVideo | undefined {
 
 /* ── Matching ─────────────────────────────────────────────────────────────── */
 
-const STOP = /\b(nil ?tv|niltv|shorts?|the|a|an|and|of|to|in|on|at|for|with)\b/g;
+const STOP = /\b(nil ?tv|niltv|tbtv|truebluetv|trueblue ?tv|shorts?|the|a|an|and|of|to|in|on|at|for|with)\b/g;
 
 /** Lowercase words only: no links, handles, hashtags, emoji or filler words. */
 export function normText(value: string | undefined): string {
@@ -187,8 +203,12 @@ export function normText(value: string | undefined): string {
     .normalize("NFKD")
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
+    // YouTube titles on the channel drop apostrophes ("youre", "dont"): match that
+    .replace(/['\u2018\u2019\u02bc`]/g, "")
     .replace(/https?:\/\/\S+/g, " ")
-    .replace(/[@#][\p{L}\p{N}_.]+/gu, " ")
+    // hashtags are generic; a handle is a name, and YouTube titles often carry it without the @
+    .replace(/#[\p{L}\p{N}_.]+/gu, " ")
+    .replace(/@/g, " ")
     .replace(/[^a-z0-9 ]+/g, " ")
     .replace(STOP, " ")
     .replace(/\s+/g, " ")
@@ -248,6 +268,22 @@ export function textScore(siteTitle: string, siteDescription: string, ytTitle: s
   return Math.min(1, Math.max(similarity(sn, yn), coverage * (yt.size >= 3 ? 0.95 : 0.7)));
 }
 
+/** The YouTube title's words, as textScore counts them. */
+export function titleTokens(ytTitle: string): Set<string> {
+  return tokens(normText(ytTitle));
+}
+
+/**
+ * Words that appear in at most RARE_TITLE_DOCS titles across the channel:
+ * names, mostly. Template titles ("Meet your NIL STAR finalist, ...") differ
+ * only in these, so an automatic link needs every one of them on our side.
+ */
+export function rareTitleWords(videos: Array<Pick<YtVideo, "title">>): Set<string> {
+  const df = new Map<string, number>();
+  for (const v of videos) for (const t of titleTokens(v.title)) df.set(t, (df.get(t) ?? 0) + 1);
+  return new Set([...df].filter(([, n]) => n <= RARE_TITLE_DOCS).map(([t]) => t));
+}
+
 export interface SiteClip {
   id: string;
   title: string;
@@ -287,37 +323,86 @@ export function siteClipFrom(row: Item): SiteClip {
 
 export interface PairScore {
   clipId: string;
+  videoId: string;
   text: number;
-  /** true: lengths agree; null: one side has no length */
-  durationMatch: boolean | null;
+  /** true: lengths agree (within LENGTH_TOLERANCE); null: one side has no length */
+  lengthMatch: boolean | null;
+  /** seconds apart, when both lengths are known */
+  lengthDelta?: number;
+  /** the YouTube video is at least FULL_VERSION_RATIO times longer than the clip */
+  longer: boolean;
+  /** the YouTube title's rare words (names) missing from our title and caption */
+  missingRare: number;
+  /** words in the YouTube title */
+  ytWords: number;
+  /** share of our title's words found in the YouTube title or description (template titles differ here) */
+  back: number;
   days: number | null;
 }
 
-export function scorePair(clip: SiteClip, video: YtVideo): PairScore | undefined {
-  let durationMatch: boolean | null = null;
-  if (clip.durationSec !== undefined && video.durationSec !== undefined) {
-    durationMatch = Math.abs(clip.durationSec - video.durationSec) <= DURATION_TOLERANCE_SEC;
-    if (!durationMatch) return undefined; // different lengths: a different video
-  }
-  const days =
-    clip.publishedAt !== undefined ? Math.abs(Date.parse(clip.publishedAt) - Date.parse(video.publishedAt)) / 86_400_000 : null;
-  return { clipId: clip.id, text: textScore(clip.title, clip.description, video.title), durationMatch, days };
+/** Same video when the lengths are this close: an outro or a trim moves a few seconds. */
+export function lengthClose(a: number | undefined, b: number | undefined): boolean | null {
+  if (a === undefined || b === undefined) return null;
+  return Math.abs(a - b) <= Math.max(DURATION_TOLERANCE_SEC, LENGTH_TOLERANCE_SHARE * Math.max(a, b));
 }
 
+export function scorePair(clip: SiteClip, video: YtVideo, rare: ReadonlySet<string> = new Set()): PairScore {
+  const lengthMatch = lengthClose(clip.durationSec, video.durationSec);
+  const titleWords = titleTokens(video.title);
+  const ourTitle = tokens(normText(clip.title));
+  const ours = new Set([...ourTitle, ...tokens(normText(clip.description))]);
+  const theirs = new Set([...titleWords, ...tokens(normText(video.description))]);
+  const both = clip.durationSec !== undefined && video.durationSec !== undefined;
+  const days =
+    clip.publishedAt !== undefined ? Math.abs(Date.parse(clip.publishedAt) - Date.parse(video.publishedAt)) / 86_400_000 : null;
+  return {
+    clipId: clip.id,
+    videoId: video.id,
+    text: textScore(clip.title, clip.description, video.title),
+    lengthMatch,
+    ...(both ? { lengthDelta: Math.abs((clip.durationSec ?? 0) - (video.durationSec ?? 0)) } : {}),
+    longer: both && (video.durationSec ?? 0) >= FULL_VERSION_RATIO * (clip.durationSec ?? 0),
+    missingRare: [...titleWords].filter((t) => rare.has(t) && !ours.has(t)).length,
+    back: ourTitle.size < 3 ? 1 : [...ourTitle].filter((t) => theirs.has(t)).length / ourTitle.size,
+    ytWords: titleWords.size,
+    days,
+  };
+}
+
+/**
+ * The same video: strong words and the same length, or fair words and a
+ * length identical to the second (a reworded title on the same upload).
+ */
+const isSure = (p: PairScore): boolean =>
+  p.missingRare === 0 &&
+  p.back >= BACK_COVERAGE &&
+  // a one- or two-word title ("MEDIA DAY") fits many clips: near-exact words and length only
+  (p.ytWords >= 3 || (p.text >= AUTO_TEXT_NO_DURATION && p.lengthDelta !== undefined && p.lengthDelta <= 1)) &&
+  ((p.text >= AUTO_TEXT && p.lengthMatch === true) ||
+    (p.text >= SAME_LENGTH_TEXT && p.ytWords >= 3 && p.lengthDelta !== undefined && p.lengthDelta <= 1));
+
 export interface YoutubeSyncPlan {
-  link: Array<{ clipId: string; youtubeId: string; orientation: Orientation; score: number }>;
+  /** `from` set: move an automatic link to a closer copy */
+  link: Array<{ clipId: string; youtubeId: string; orientation: Orientation; score: number; from?: string }>;
   unsure: Array<{ clipId: string; youtubeId: string; score: number }>;
   create: YtVideo[];
   retire: Array<{ clipId: string; reason: string }>;
   unlink: Array<{ clipId: string; youtubeId: string }>;
   /** linked clips whose recorded shape disagrees with YouTube's */
   reshape: Array<{ clipId: string; orientation: Orientation }>;
-  /** candidates that no longer apply (the video got linked elsewhere, was rejected, or vanished) */
+  /** candidates that no longer apply (the video got linked, was rejected, or vanished) */
   clearCandidate: string[];
 }
 
 /**
  * Decide what to write. Pure: rows in, plan out.
+ *
+ * The channel often holds the same video more than once (a re-upload, or a
+ * Short plus a longer cut), so matching works clip-first: each clip takes the
+ * copy closest to its own length, and every other copy of something already
+ * on the site is left alone. A YouTube video at least FULL_VERSION_RATIO
+ * times longer than its closest clip is the full version and gets its own row.
+ *
  * `clips` holds every CONTENT row, tombstones included (so a removed yt- row
  * is never re-created and a removed clip is never linked).
  */
@@ -327,89 +412,160 @@ export function planYoutubeSync(
   clips: SiteClip[],
   now: Date,
   existingYoutubeOrientation: Map<string, string> = new Map(),
+  opts: { createSince?: string } = {},
 ): YoutubeSyncPlan {
+  const createSince = Date.parse(opts.createSince ?? CREATE_SINCE);
   const plan: YoutubeSyncPlan = { link: [], unsure: [], create: [], retire: [], unlink: [], reshape: [], clearCandidate: [] };
   const byId = new Map(videos.map((v) => [v.id, v]));
+  const playable = videos.filter((v) => v.playable);
   const ytRows = new Map(clips.filter((c) => c.ytOnly).map((c) => [c.id.slice(3), c]));
   const real = clips.filter((c) => !c.ytOnly && !c.removed && c.publishedAt !== undefined);
-  /** youtubeId -> real clips already carrying it */
-  const linked = new Map<string, SiteClip[]>();
-  for (const c of real) if (c.youtubeId) linked.set(c.youtubeId, [...(linked.get(c.youtubeId) ?? []), c]);
-  const open = real.filter((c) => !c.youtubeId);
-  const claimed = new Set<string>(); // clips linked in this plan
+  const rare = rareTitleWords(videos);
 
-  for (const video of videos) {
-    if (!video.playable) continue;
-    const already = linked.get(video.id);
-    if (already) {
-      for (const c of already) {
-        const recorded = existingYoutubeOrientation.get(c.id);
-        if (c.youtubeLinkBy !== "staff" && recorded !== video.orientation) plan.reshape.push({ clipId: c.id, orientation: video.orientation });
+  // Every plausible pair, both ways.
+  const byClip = new Map<string, PairScore[]>();
+  const byVideo = new Map<string, PairScore[]>();
+  for (const v of playable) {
+    for (const c of real) {
+      if (c.youtubeRejected.includes(v.id)) continue;
+      const p = scorePair(c, v, rare);
+      if (p.text < UNSURE_TEXT) continue;
+      byClip.set(c.id, [...(byClip.get(c.id) ?? []), p]);
+      byVideo.set(v.id, [...(byVideo.get(v.id) ?? []), p]);
+    }
+  }
+  const closest = (ps: PairScore[]): PairScore | undefined =>
+    [...ps].sort(
+      (a, b) =>
+        (a.lengthDelta ?? 9e9) - (b.lengthDelta ?? 9e9) ||
+        b.text - a.text ||
+        Date.parse(byId.get(a.videoId)?.publishedAt ?? "") - Date.parse(byId.get(b.videoId)?.publishedAt ?? ""),
+    )[0];
+
+  // 1. Clip-first links.
+  /** youtubeId -> clips carrying it once the plan is applied */
+  const effective = new Map<string, string[]>();
+  const carry = (videoId: string, clipId: string): void => {
+    effective.set(videoId, [...(effective.get(videoId) ?? []), clipId]);
+  };
+  for (const c of real) {
+    const pairs = byClip.get(c.id) ?? [];
+    const current = c.youtubeId;
+    const currentOk = current !== undefined && byId.get(current)?.playable === true;
+    if (current && (c.youtubeLinkBy === "staff" || !byId.has(current))) {
+      if (currentOk) carry(current, c.id);
+      continue; // staff links never move; a link to a video we cannot see is handled below
+    }
+    const sure = pairs.filter(isSure);
+    let best = closest(sure);
+    if (!best) {
+      // no length to compare: one standout title, unique both ways
+      const strong = pairs.filter(
+        (p) => p.lengthMatch === null && p.missingRare === 0 && p.back >= BACK_COVERAGE && p.text >= AUTO_TEXT_NO_DURATION,
+      );
+      const only = strong.length === 1 ? strong[0] : undefined;
+      if (only) {
+        const runnerUp = pairs.filter((p) => p !== only).reduce((m, p) => Math.max(m, p.text), 0);
+        const rivals = (byVideo.get(only.videoId) ?? []).filter((p) => p.clipId !== c.id && p.text > only.text - 0.1);
+        if (runnerUp < only.text - 0.1 && rivals.length === 0) best = only;
       }
-      const ytRow = ytRows.get(video.id);
-      if (ytRow && !ytRow.removed) plan.retire.push({ clipId: ytRow.id, reason: `linked to ${already[0]?.id}` });
+    }
+    if (current && currentOk) {
+      const held = pairs.find((p) => p.videoId === current);
+      // keep a link that already fits; move it only to a closer-length copy
+      if (!best || best.videoId === current || held?.lengthMatch === true || held?.lengthMatch === null) {
+        carry(current, c.id);
+        continue;
+      }
+    }
+    if (!best) {
+      if (current && currentOk) carry(current, c.id);
       continue;
     }
+    const v = byId.get(best.videoId);
+    if (!v) continue;
+    plan.link.push({
+      clipId: c.id,
+      youtubeId: v.id,
+      orientation: v.orientation,
+      score: round(best.text),
+      ...(current ? { from: current } : {}),
+    });
+    carry(v.id, c.id);
+  }
+  const linkedClipIds = new Set([...effective.values()].flat());
 
-    const scored = open
-      .filter((c) => !claimed.has(c.id) && !c.youtubeRejected.includes(video.id))
-      .map((c) => scorePair(c, video))
-      .filter((s): s is PairScore => s !== undefined && s.text >= UNSURE_TEXT)
-      .sort((a, b) => b.text - a.text || (a.days ?? 9e9) - (b.days ?? 9e9));
-
-    // Same length and strong words: the same video. Several such clips (the
-    // same post mirrored on two channels) all get the link.
-    const sure = scored.filter((s) => s.durationMatch === true && s.text >= AUTO_TEXT);
-    const noLength = scored.filter((s) => s.durationMatch === null && s.text >= AUTO_TEXT_NO_DURATION);
-    const auto = sure.length > 0 ? sure : noLength.length === 1 && (scored[1]?.text ?? 0) < (noLength[0]?.text ?? 0) - 0.1 ? noLength : [];
-
-    if (auto.length > 0) {
-      for (const s of auto) {
-        claimed.add(s.clipId);
-        plan.link.push({ clipId: s.clipId, youtubeId: video.id, orientation: video.orientation, score: round(s.text) });
+  // 2. Per video: retire, reshape, park for staff, or add.
+  for (const v of playable) {
+    const ytRow = ytRows.get(v.id);
+    const carriers = effective.get(v.id);
+    if (carriers) {
+      for (const clipId of carriers) {
+        const c = real.find((x) => x.id === clipId);
+        const moving = plan.link.some((l) => l.clipId === clipId);
+        if (c && !moving && c.youtubeLinkBy !== "staff" && existingYoutubeOrientation.get(clipId) !== v.orientation) {
+          plan.reshape.push({ clipId, orientation: v.orientation });
+        }
       }
-      const ytRow = ytRows.get(video.id);
-      if (ytRow && !ytRow.removed) plan.retire.push({ clipId: ytRow.id, reason: `linked to ${auto[0]?.clipId}` });
+      if (ytRow && !ytRow.removed) plan.retire.push({ clipId: ytRow.id, reason: `linked to ${carriers[0]}` });
       continue;
     }
-
-    const best = scored[0];
-    if (best) {
-      const held = open.find((c) => c.id === best.clipId)?.youtubeCandidate;
-      const unchanged = held?.youtubeId === video.id && Math.abs(held.score - best.text) < 0.001;
-      // one candidate per clip: the stronger suggestion holds the slot
-      if (!unchanged && (!held || held.youtubeId === video.id || held.score < best.text)) {
-        plan.unsure.push({ clipId: best.clipId, youtubeId: video.id, score: round(best.text) });
+    const pairs = byVideo.get(v.id) ?? [];
+    // Another copy of a clip that is already on the site (re-upload, Short of
+    // a linked clip): sure, or fair words on a length identical to the second
+    // with a clip that already has its YouTube link.
+    if (pairs.some(isSure)) continue;
+    if (pairs.some((p) => linkedClipIds.has(p.clipId) && p.text >= SAME_LENGTH_TEXT && p.lengthDelta !== undefined && p.lengthDelta <= 1)) continue;
+    // Strong words but a different length: a longer full version is new
+    // content; anything else is a cut of a clip we have.
+    const strong = pairs.filter((p) => p.text >= AUTO_TEXT);
+    const fullVersion = strong.length > 0 && strong.every((p) => p.longer);
+    if (!fullVersion) {
+      const open = pairs
+        .filter((p) => !linkedClipIds.has(p.clipId) && !p.longer)
+        .sort((a, b) => b.text - a.text || (a.lengthDelta ?? 9e9) - (b.lengthDelta ?? 9e9));
+      const best = open[0];
+      if (best) {
+        const held = real.find((c) => c.id === best.clipId)?.youtubeCandidate;
+        const unchanged = held?.youtubeId === v.id && Math.abs(held.score - best.text) < 0.001;
+        const queued = plan.unsure.find((u) => u.clipId === best.clipId);
+        // one candidate per clip: the stronger suggestion holds the slot
+        if (!unchanged && (!held || held.youtubeId === v.id || held.score < best.text) && (!queued || queued.score < best.text)) {
+          if (queued) plan.unsure.splice(plan.unsure.indexOf(queued), 1);
+          plan.unsure.push({ clipId: best.clipId, youtubeId: v.id, score: round(best.text) });
+        }
+        continue; // a possible site copy exists: staff decide before a yt- row appears
       }
-      continue; // a possible site copy exists: staff decide before a yt- row appears
+      if (strong.length > 0) continue; // a cut of a clip that is already linked
     }
-
-    const ytRow = ytRows.get(video.id);
-    const oldEnough = now.getTime() - Date.parse(video.publishedAt) >= CREATE_GRACE_HOURS * 3_600_000;
-    if (!ytRow && oldEnough) plan.create.push(video);
+    const published = Date.parse(v.publishedAt);
+    const oldEnough = now.getTime() - published >= CREATE_GRACE_HOURS * 3_600_000;
+    if (!ytRow && oldEnough && published >= createSince) plan.create.push(v);
   }
 
-  const nowLinked = new Set([...linked.keys(), ...plan.link.map((l) => l.youtubeId)]);
+  // 3. Candidates that no longer apply.
   const reCandidate = new Set(plan.unsure.map((u) => u.clipId));
-  for (const c of open) {
+  for (const c of real) {
     const cand = c.youtubeCandidate;
-    if (!cand || claimed.has(c.id) || reCandidate.has(c.id)) continue;
+    if (!cand || reCandidate.has(c.id)) continue;
     const v = byId.get(cand.youtubeId);
-    if (nowLinked.has(cand.youtubeId) || c.youtubeRejected.includes(cand.youtubeId) || (complete && (!v || !v.playable))) {
+    if (linkedClipIds.has(c.id) || effective.has(cand.youtubeId) || c.youtubeRejected.includes(cand.youtubeId) || (complete && (!v || !v.playable))) {
       plan.clearCandidate.push(c.id);
     }
   }
 
-  // Gone from YouTube (deleted, private, embedding off): only when the whole
-  // channel was read, so a short read never unlinks anything.
+  // 4. Gone from YouTube (deleted, private, embedding off): only when the
+  // whole channel was read, so a short read never unlinks anything.
   if (complete) {
     for (const [id, row] of ytRows) {
       const v = byId.get(id);
       if (!row.removed && (!v || !v.playable)) plan.retire.push({ clipId: row.id, reason: "no longer playable on YouTube" });
     }
-    for (const [id, cs] of linked) {
-      const v = byId.get(id);
-      if (!v || !v.playable) for (const c of cs) if (c.youtubeLinkBy !== "staff") plan.unlink.push({ clipId: c.id, youtubeId: id });
+    const moved = new Set(plan.link.map((l) => l.clipId));
+    for (const c of real) {
+      if (!c.youtubeId || c.youtubeLinkBy === "staff" || moved.has(c.id)) continue;
+      const v = byId.get(c.youtubeId);
+      if (!v || !v.playable) plan.unlink.push({ clipId: c.id, youtubeId: c.youtubeId });
     }
   }
   return plan;
@@ -419,19 +575,37 @@ const round = (n: number): number => Math.round(n * 1000) / 1000;
 
 /* ── Rows ─────────────────────────────────────────────────────────────────── */
 
-/** Title for a YouTube-only row: the upload's title without hashtags. */
+const words = (t: string): number => t.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+const stripTags = (t: string): string =>
+  t.replace(/https?:\/\/\S+/g, " ").replace(/[#@][\p{L}\p{N}_.]+/gu, " ").replace(/\s+/g, " ").trim();
+
+/**
+ * Title for a YouTube-only row: the upload's title without hashtags; when
+ * that leaves under two words, the description's first line; else a channel
+ * title that waits in the staff queue ("title needs writing").
+ */
+export function ytRowTitleFor(video: Pick<YtVideo, "title" | "description" | "orientation">): { title: string; fromChannel: boolean } {
+  const fromTitle = stripTags(video.title);
+  if (words(fromTitle) >= 2) return { title: fromTitle, fromChannel: false };
+  const line = (video.description.split(/\r?\n/).map(stripTags).find((l) => words(l) >= 2) ?? "").slice(0, 120).trim();
+  if (line) return { title: line, fromChannel: false };
+  if (fromTitle) return { title: fromTitle, fromChannel: true };
+  return { title: video.orientation === "vertical" ? "NIL TV Short" : "NIL TV", fromChannel: true };
+}
+
+/** @deprecated kept for callers of the first version: the title alone. */
 export function ytRowTitle(title: string): string {
-  const clean = title.replace(/#[\p{L}\p{N}_]+/gu, " ").replace(/\s+/g, " ").trim();
-  return clean || "NIL TV";
+  return ytRowTitleFor({ title, description: "", orientation: "horizontal" }).title;
 }
 
 /** The CONTENT row for an upload with no site copy (provider "embed", no file of ours). */
 export function youtubeOnlyRow(video: YtVideo, now: Date, channelId = YT_ROW_CHANNEL, athleteId = YT_ROW_ATHLETE): Item {
   const id = `yt-${video.id}`;
   const watchUrl = `https://www.youtube.com/watch?v=${video.id}`;
+  const { title, fromChannel } = ytRowTitleFor(video);
   const entity = Content.parse({
     id,
-    title: ytRowTitle(video.title),
+    title,
     channelId,
     athleteId,
     description: video.description,
@@ -452,9 +626,14 @@ export function youtubeOnlyRow(video: YtVideo, now: Date, channelId = YT_ROW_CHA
     assetType: video.orientation === "vertical" ? "short" : "episode",
     source: { kind: "youtube", caption: video.description || video.title },
   });
+  // A made-up title waits for staff like any other rule title (enrich title ladder).
+  const titleSource = fromChannel ? "channel" : "caption";
+  const qc = qcFor({ ...entity, titleSource }, { now });
   return {
     ...contentKey(id),
     ...entity,
+    titleSource,
+    qc,
     GSI1PK: channelContentGsi1Pk(channelId),
     GSI1SK: video.publishedAt,
     GSI2PK: profileKey(athleteId).PK,
@@ -537,15 +716,19 @@ export async function applyYoutubeSync(table: string, plan: YoutubeSyncPlan, row
         new UpdateCommand({
           TableName: table,
           Key: contentKey(l.clipId),
-          // never overwrite a link someone made meanwhile
-          ConditionExpression: "attribute_exists(PK) AND attribute_not_exists(youtubeId) AND attribute_not_exists(#removed)",
+          // never overwrite a link someone made meanwhile; a move only replaces
+          // the automatic link the plan saw
+          ConditionExpression: l.from
+            ? "attribute_exists(PK) AND youtubeId = :from AND (attribute_not_exists(youtubeLink.#by) OR youtubeLink.#by <> :staff) AND attribute_not_exists(#removed)"
+            : "attribute_exists(PK) AND attribute_not_exists(youtubeId) AND attribute_not_exists(#removed)",
           UpdateExpression: `SET youtubeId = :y, youtubeOrientation = :o, youtubeLink = :l${qc ? ", qc = :qc" : ""} REMOVE youtubeCandidate`,
-          ExpressionAttributeNames: { "#removed": "removed" },
+          ExpressionAttributeNames: { "#removed": "removed", ...(l.from ? { "#by": "by" } : {}) },
           ExpressionAttributeValues: {
             ":y": l.youtubeId,
             ":o": l.orientation,
             ":l": { by: "auto", score: l.score, at },
             ...(qc ? { ":qc": qc } : {}),
+            ...(l.from ? { ":from": l.from, ":staff": "staff" } : {}),
           },
         }),
       ), "linked");
