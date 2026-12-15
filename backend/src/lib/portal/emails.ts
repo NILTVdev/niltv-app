@@ -23,13 +23,16 @@ export const escapeHtml = (value: string): string =>
 
 export const portalUrl = (path = "/"): string => `${(process.env.PORTAL_URL ?? "https://portal.niltv.com").replace(/\/$/, "")}${path}`;
 
+/** niltv.com's public sign-up box. Portal and site share one account. */
+export const siteSignupUrl = (): string => "https://niltv.com/?account=create";
+
 /**
- * Where an athlete creates their niltv.com account. Portal and site share one
- * account, and the portal has no sign-up of its own, so every "make an
- * account" link goes to niltv.com, which opens its sign-up box for this link.
+ * The portal's Create account form for an invited address (a portal path).
+ * The form opens only from this link and only for this address, and the
+ * first sign-in with it uses the invite. A session for another address is
+ * signed out there first.
  */
-export const siteSignupUrl = (email?: string, opts: { thenPortal?: boolean } = {}): string =>
-  `https://niltv.com/?account=create${email ? `&email=${encodeURIComponent(email)}` : ""}${opts.thenPortal ? "&next=portal" : ""}`;
+export const inviteSignupPath = (email: string): string => `/create-account?email=${encodeURIComponent(email)}`;
 
 /** A button path inside the portal, or a full https link elsewhere (niltv.com sign-up). */
 const buttonHref = (path: string): string => (path.startsWith("https://") ? path : portalUrl(path));
