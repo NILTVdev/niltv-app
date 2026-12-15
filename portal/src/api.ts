@@ -61,6 +61,7 @@ import {
   UploadPartRequest,
   UploadStartRequest,
   UploadStartResponse,
+  PORTAL_ATTENDED_HEADER,
   PushDevice,
   PushDevicesResponse,
   PushRemoveRequest,
@@ -71,6 +72,7 @@ import {
 import { z } from "zod";
 import { NotSignedInError, getIdToken } from "./auth";
 import { config } from "./config";
+import { attendedNow } from "./lib/attention";
 import { describeIssues } from "./lib/format";
 import { retryAfterMs } from "./lib/retry";
 import { after401 } from "./lib/session";
@@ -149,6 +151,8 @@ async function call(method: Method, path: string, body?: unknown, retried = fals
       headers: {
         authorization: `Bearer ${token}`,
         ...(body !== undefined ? { "content-type": "application/json" } : {}),
+        // Only a request made while someone is at the tab counts as "seen".
+        ...(attendedNow() ? { [PORTAL_ATTENDED_HEADER]: "1" } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });

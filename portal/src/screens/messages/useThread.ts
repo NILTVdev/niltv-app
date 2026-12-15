@@ -27,6 +27,7 @@ import {
   upsertPending,
   usePending,
 } from "../../lib/outbox";
+import { useAttended } from "../../lib/attention";
 import { useVisible } from "../../lib/useVisible";
 import { qk } from "../../queries";
 import { useToast } from "../../ui/Toast";
@@ -46,6 +47,7 @@ export function useThread(convId: string, title?: string) {
   const qc = useQueryClient();
   const toast = useToast();
   const visible = useVisible();
+  const attended = useAttended();
   const key = qk.messages(convId);
   const titleRef = useRef(title);
   titleRef.current = title;
@@ -207,13 +209,14 @@ export function useThread(convId: string, title?: string) {
     [qc, convId],
   );
 
-  // Read marker: move it to the newest message while the thread is open and visible.
+  // Read marker: move it to the newest message only while someone is at the tab
+  // (visible, focused, recent input). Polling alone never marks a message read.
   const messages = page.data?.messages ?? [];
   // Past the last message shown too: a count must clear even when nothing is left to show.
   const newest = Math.max(newestSeq(messages), page.data?.lastSeq ?? 0);
   const marked = useRef(0);
   useEffect(() => {
-    if (!visible || newest === 0 || newest <= marked.current) return;
+    if (!attended || newest === 0 || newest <= marked.current) return;
     const seq = newest;
     marked.current = seq;
     api
@@ -225,10 +228,10 @@ export function useThread(convId: string, title?: string) {
         void qc.invalidateQueries({ queryKey: qk.me });
       })
       .catch(() => {
-        // Try again on the next new message or visibility change.
+        // Try again on the next new message or when someone returns to the tab.
         if (marked.current === seq) marked.current = 0;
       });
-  }, [visible, newest, convId, qc]);
+  }, [attended, newest, convId, qc]);
 
   return {
     messages,

@@ -60,6 +60,7 @@ import {
 } from "../../lib/portal/conversations";
 import { type PortalEmail, type SendOptions, formatWhen, isTestAddress, sendEmail, siteSignupUrl } from "../../lib/portal/emails";
 import { unsubscribeLinks } from "../../lib/portal/unsubscribe";
+import { claimSend, markSent, releaseSend } from "../../lib/portal/sent";
 import { deskRecipients, deskStaff, getMember, getMembers, getSettings, listMembers } from "../../lib/portal/members";
 import { eventReplies, hasAnswered } from "../../lib/portal/events";
 import { getPending, markInviteSent } from "../../lib/portal/pending";
@@ -240,7 +241,7 @@ async function messageNotice(convId: string, messageId: string, reach: Reach): P
     if ((state?.muted && !mentioned) || (state && state.lastReadSeq >= msg.seq)) return;
     const topic = messageTopic(meta, mentioned);
     if (important && reach.settings.activityEmails && emailsOn(member) && cadenceFor(member, topic) !== "off") {
-      await sendEmail(member.email, importantEmail(meta), { unsubscribe: await unsubscribeLinks(member.sub) });
+      await send(member.email, importantEmail(meta), { unsubscribe: await unsubscribeLinks(member.sub) });
     } else {
       await maybeQueue(member, topic, at, reach);
     }
@@ -258,10 +259,32 @@ async function messageNotice(convId: string, messageId: string, reach: Reach): P
  * repeat the email to an address that already got it; that beats losing it.
  * A reserved test address is skipped, which is not a failure.
  */
+/** The SQS message id of the notice being handled: emails are sent once per notice and address. */
+let noticeKey: string | undefined;
+
+/**
+ * sendEmail, once per notice and address: a duplicate delivery or a retried
+ * batch skips addresses that already have it (lib/portal/sent.ts). Without a
+ * notice key (direct calls, tests) it is a plain send.
+ */
+async function send(to: string, email: PortalEmail, options: SendOptions = {}): Promise<boolean> {
+  const key = noticeKey;
+  if (!key || isTestAddress(to)) return sendEmail(to, email, options);
+  if (!(await claimSend(key, to))) return true;
+  const sent = await sendEmail(to, email, options);
+  try {
+    if (sent) await markSent(key, to);
+    else await releaseSend(key, to);
+  } catch (err) {
+    console.error("portal-notify: send record failed", err);
+  }
+  return sent;
+}
+
 async function sendAll(addresses: Iterable<string>, email: PortalEmail, options: SendOptions = {}): Promise<void> {
   let failed = 0;
   for (const address of addresses) {
-    const sent = await sendEmail(address, email, options);
+    const sent = await send(address, email, options);
     if (!sent && !isTestAddress(address)) failed++;
   }
   if (failed > 0) throw new Error(`portal: ${failed} required email(s) failed`);
@@ -482,7 +505,7 @@ async function eventNotice(notice: Extract<PortalNotice, { type: `event.${string
       };
     }
     if (urgent && email && reach.settings.activityEmails && emailsOn(m) && cadenceFor(m, "schedule") !== "off") {
-      await sendEmail(m.email, email, { unsubscribe: await unsubscribeLinks(m.sub) });
+      await send(m.email, email, { unsubscribe: await unsubscribeLinks(m.sub) });
     } else {
       // Polls and unanswered events are worked out fresh when the summary goes out.
       await maybeQueue(m, "schedule", reach.now, reach, note);
@@ -570,7 +593,7 @@ async function welcomeNotice(sub: string): Promise<void> {
 async function inviteNotice(applicationId: number, now: Date): Promise<void> {
   const row = await getPending(applicationId);
   if (!row) return; // They made an account in the meantime.
-  const sent = await sendEmail(row.email, {
+  const sent = await send(row.email, {
     subject: "Create your NIL TV account",
     heading: "Your portal is waiting",
     lead: "The NIL TV Portal is where you message the team, check the schedule and see internal postings.",
@@ -620,10 +643,13 @@ export const handler: SQSHandler = async (event) => {
   const batchItemFailures: SQSBatchItemFailure[] = [];
   for (const record of event.Records) {
     try {
+      noticeKey = record.messageId;
       await handleNotice(JSON.parse(record.body) as PortalNotice);
     } catch (err) {
       console.error("portal-notify: notice failed", record.messageId, err);
       batchItemFailures.push({ itemIdentifier: record.messageId });
+    } finally {
+      noticeKey = undefined;
     }
   }
   return { batchItemFailures };

@@ -38,7 +38,7 @@ const state = (over: Partial<SummaryState> = {}): SummaryState => ({ notes: [], 
 const ny = (hour: number, day = 21): Date => new Date(Date.UTC(2026, 9, day, hour + 4));
 
 describe("notification preferences", () => {
-  it("default to: messages to you, groups, announcements and schedule right away; postings daily; channels off", () => {
+  it("default to: messages to you, groups, announcements and schedule right away; postings daily; channels off; previews off", () => {
     expect(NotifyPrefs.parse({})).toEqual({
       direct: "now",
       groups: "now",
@@ -46,7 +46,7 @@ describe("notification preferences", () => {
       channels: "off",
       schedule: "now",
       postings: "daily",
-      previews: true,
+      previews: false,
       emails: true,
     });
   });

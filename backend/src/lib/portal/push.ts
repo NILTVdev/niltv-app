@@ -11,7 +11,7 @@
  */
 import { createHash } from "node:crypto";
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
-import { DeleteCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { type PushDevice, type PushSubscribeRequest, isPushServiceUrl } from "@niltv/types";
 import webpush from "web-push";
 import { PUSH_DEVICE_SK_PREFIX, getDocClient, pushDeviceKey } from "../db";
@@ -134,7 +134,14 @@ export async function saveDevice(sub: string, req: PushSubscribeRequest, label: 
     createdAt: same?.createdAt ?? new Date().toISOString(),
     ...(same?.lastSentAt ? { lastSentAt: same.lastSentAt } : {}),
   };
+  // One account per browser: a browser that someone else signed in on and
+  // subscribed belongs to the new account only, so the old account's pushes
+  // stop reaching it (PORTAL#PUSH#{id} / OWNER).
+  const ownerKey = { PK: `PORTAL#PUSH#${id}`, SK: "OWNER" };
+  const owner = (await getDocClient().send(new GetCommand({ TableName: table(), Key: ownerKey }))).Item?.["sub"];
+  if (typeof owner === "string" && owner !== sub) await removeDevice(owner, id);
   await getDocClient().send(new PutCommand({ TableName: table(), Item: { ...pushDeviceKey(sub, id), ...device } }));
+  await getDocClient().send(new PutCommand({ TableName: table(), Item: { ...ownerKey, sub } }));
   const others = existing.filter((d) => d.id !== id);
   for (const old of others.slice(0, Math.max(0, others.length + 1 - MAX_DEVICES))) await removeDevice(sub, old.id);
   return publicDevice(device);

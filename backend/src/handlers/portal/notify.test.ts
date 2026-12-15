@@ -21,6 +21,9 @@ const m = vi.hoisted(() => ({
   resolveAudience: vi.fn(),
   getPending: vi.fn(),
   markInviteSent: vi.fn(),
+  claimSend: vi.fn(),
+  markSent: vi.fn(),
+  releaseSend: vi.fn(),
 }));
 
 vi.mock("../../lib/db", async (importOriginal) => ({
@@ -50,8 +53,9 @@ vi.mock("../../lib/portal/emails", async (importOriginal) => ({
 }));
 vi.mock("../../lib/portal/audience", () => ({ resolveAudience: m.resolveAudience }));
 vi.mock("../../lib/portal/pending", () => ({ getPending: m.getPending, markInviteSent: m.markInviteSent }));
+vi.mock("../../lib/portal/sent", () => ({ claimSend: m.claimSend, markSent: m.markSent, releaseSend: m.releaseSend }));
 
-import { handleNotice } from "./notify";
+import { handleNotice, handler } from "./notify";
 
 /** 3 PM New York, a weekday. */
 const NOW = new Date("2026-10-21T19:00:00.000Z");
@@ -64,7 +68,8 @@ const person = (sub: string, over: Partial<PortalMember> = {}): PortalMember => 
   status: "active",
   desks: [],
   edited: [],
-  notify: NotifyPrefs.parse({}),
+  // Previews on, so the tests can see the text; the default is off (see below).
+  notify: NotifyPrefs.parse({ previews: true }),
   createdAt: "2026-10-01T00:00:00.000Z",
   timezone: "America/New_York",
   ...over,
@@ -139,6 +144,16 @@ describe("message notices", () => {
     const payload = m.pushTo.mock.calls[0]![1];
     expect(payload).toMatchObject({ title: "Duke crew", url: "/messages/grp-1", tag: "conv-grp-1" });
     expect(payload.body).toBe("Person u-author: Practice moved to 6.");
+  });
+
+  it("keep the message text out of a push by default", async () => {
+    m.getConv.mockResolvedValue(group);
+    m.send.mockResolvedValue(messageRow());
+    m.memberSubs.mockResolvedValue(["u-author", "u-a"]);
+    m.getMembers.mockResolvedValue(new Map([["u-a", person("u-a", { notify: NotifyPrefs.parse({}) })]]));
+    m.getMemberships.mockResolvedValue(new Map([["u-a", membership()]]));
+    await handleNotice({ type: "message", convId: "grp-1", messageId: "01J", seq: 5 }, NOW);
+    expect(m.pushTo.mock.calls[0]![1].body).toBe("New message from Person u-author");
   });
 
   it("let a mention through a muted thread as a direct message", async () => {
@@ -348,5 +363,48 @@ describe("staff work queues", () => {
     m.getMember.mockImplementation(async (sub: string) => person(sub, sub === "u-staff" ? { role: "staff" } : {}));
     m.sendEmail.mockResolvedValue(false);
     await expect(handleNotice({ type: "posting.interest", postingId: "post-1", personSub: "u-a" }, NOW)).rejects.toThrow();
+  });
+});
+
+describe("one email per notice and address", () => {
+  const sqs = (body: unknown, messageId = "sqs-1") =>
+    ({ Records: [{ messageId, body: JSON.stringify(body) }] }) as never;
+  const requestNotice = { type: "request.new", requestId: "req-1" };
+
+  beforeEach(() => {
+    m.send.mockResolvedValue({ Item: { id: "req-1", personName: "Person u-a", body: "Fix my bio." } });
+    m.deskRecipients.mockResolvedValue(["one@example.com", "two@example.com"]);
+    m.claimSend.mockResolvedValue(true);
+  });
+
+  it("claims each address under the queue message id and marks it sent", async () => {
+    const out = await handler(sqs(requestNotice), {} as never, () => undefined);
+    expect(out).toEqual({ batchItemFailures: [] });
+    expect(m.claimSend).toHaveBeenCalledWith("sqs-1", "one@example.com");
+    expect(m.claimSend).toHaveBeenCalledWith("sqs-1", "two@example.com");
+    expect(m.markSent).toHaveBeenCalledTimes(2);
+  });
+
+  it("skips an address that already has it on a repeat delivery", async () => {
+    m.claimSend.mockImplementation(async (_key: string, to: string) => to !== "one@example.com");
+    const out = await handler(sqs(requestNotice), {} as never, () => undefined);
+    expect(out).toEqual({ batchItemFailures: [] });
+    expect(m.sendEmail).toHaveBeenCalledTimes(1);
+    expect(m.sendEmail).toHaveBeenCalledWith("two@example.com", expect.anything(), {});
+  });
+
+  it("forgets a failed send so the retry sends it", async () => {
+    m.sendEmail.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const out = await handler(sqs(requestNotice), {} as never, () => undefined);
+    expect(out).toEqual({ batchItemFailures: [{ itemIdentifier: "sqs-1" }] });
+    expect(m.releaseSend).toHaveBeenCalledWith("sqs-1", "one@example.com");
+    expect(m.markSent).toHaveBeenCalledWith("sqs-1", "two@example.com");
+  });
+
+  it("keeps the ledger out of direct calls and test addresses", async () => {
+    await handleNotice(requestNotice as never, NOW);
+    m.deskRecipients.mockResolvedValue(["smoke@niltv.invalid"]);
+    await handler(sqs(requestNotice), {} as never, () => undefined);
+    expect(m.claimSend).not.toHaveBeenCalled();
   });
 });

@@ -2,6 +2,7 @@ import { App, Stack } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import * as cognito from "aws-cdk-lib/aws-cognito";
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
+import { PORTAL_ATTENDED_HEADER } from "@niltv/types";
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -66,6 +67,12 @@ describe("PortalStack", () => {
     });
     expect(portalOrigins("prod", undefined)).toEqual(["https://portal.niltv.com"]);
     expect(portalOrigins("dev", "https://dev.x.amplifyapp.com, ")).toContain("https://dev.x.amplifyapp.com");
+  });
+
+  it("lets the web client send the attended header", () => {
+    template.hasResourceProperties("AWS::ApiGatewayV2::Api", {
+      CorsConfiguration: Match.objectLike({ AllowHeaders: Match.arrayWith([PORTAL_ATTENDED_HEADER]) }),
+    });
   });
 
   it("sends email through a queue with a dead-letter queue", () => {
