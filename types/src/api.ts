@@ -398,6 +398,12 @@ export const AdminContentUpsertRequest = z.object({
   episode: z.number().int().positive().nullable().optional(),
   /** field names to hand back to the enrichment pass (clear the override) */
   clearOverrides: z.array(z.string()).optional(),
+  /* ── YouTube copy (update only). A YouTubeId links the clip as staff's
+   *    choice; null unlinks it and remembers the id as rejected. ────────── */
+  youtubeId: YouTubeId.nullable().optional(),
+  youtubeOrientation: Orientation.optional(),
+  /** "this YouTube video is not this clip": never linked or suggested again */
+  rejectYoutubeId: YouTubeId.optional(),
 });
 export type AdminContentUpsertRequest = z.infer<typeof AdminContentUpsertRequest>;
 

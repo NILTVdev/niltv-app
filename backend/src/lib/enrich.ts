@@ -23,6 +23,7 @@ import {
   TAGGABLE_SPORTS,
   type TagProvenance,
   TITLE_NEEDS_WRITING,
+  YOUTUBE_MATCH_UNSURE,
 } from "@niltv/types";
 import type { Item } from "./shape";
 import { baseEligibility, SAFETY_REASON, cleanDescription, cleanTitle, resolveSyndicationFiles, titleCandidate, titleWords } from "./syndication";
@@ -832,5 +833,7 @@ export function reviewReasons(row: Item): string[] {
   }
   if (row["contentType"] === "other" && !overrides.has("contentType")) reasons.push("content type other");
   if (Array.isArray(row["aiSuggestions"]) && row["aiSuggestions"].length > 0) reasons.push("new value suggested");
+  // The hourly YouTube pass found a possible copy it could not link alone.
+  if (row["youtubeCandidate"] && !row["youtubeId"]) reasons.push(YOUTUBE_MATCH_UNSURE);
   return reasons;
 }
