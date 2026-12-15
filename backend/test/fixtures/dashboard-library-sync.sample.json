@@ -44,10 +44,16 @@
       ],
       "safety": {
         "profanity": false,
-        "third_party_logos": true,
+        "third_party_logos": null,
         "copyrighted_music": false,
-        "minors": null
+        "minors": null,
+        "college_marks": true
       },
+      "school_blocked": true,
+      "blocked_schools": [
+        "Sample State",
+        "Sample Tech"
+      ],
       "tags": [
         "walkout",
         "Sample Tag"
@@ -104,8 +110,11 @@
         "profanity": null,
         "third_party_logos": null,
         "copyrighted_music": null,
-        "minors": null
+        "minors": null,
+        "college_marks": null
       },
+      "school_blocked": null,
+      "blocked_schools": [],
       "tags": [],
       "asset_type": "clip",
       "series_id": null,
@@ -146,8 +155,11 @@
         "profanity": null,
         "third_party_logos": null,
         "copyrighted_music": null,
-        "minors": null
+        "minors": null,
+        "college_marks": null
       },
+      "school_blocked": null,
+      "blocked_schools": [],
       "tags": [],
       "asset_type": "episode",
       "series_id": "se-sample-show",

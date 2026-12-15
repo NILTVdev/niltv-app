@@ -9,6 +9,7 @@
  *            --ai                run the Claude tagging pass (needs ANTHROPIC_API_KEY in the
  *                                environment); in a dry run it only counts and estimates tokens
  *            --since YYYY-MM-DD  only rows posted on or after this date
+ *            --ai-stale          with --ai, also re-tag rows tagged under older tagging rules
  *            --ai-retag          with --ai, also re-tag rows Claude has already tagged
  *            --limit N           only the first N content rows (testing)
  *            --report <path>     write the JSON report here
@@ -35,9 +36,9 @@ import { join } from "node:path";
 import { GetCommand, PutCommand, ScanCommand } from "@aws-sdk/lib-dynamodb";
 import { ContentType, Sport } from "@niltv/types";
 import { channelKey, getDocClient, schoolPolicyKey } from "../src/lib/db";
-import { type EnrichContext, applyEnrichment, profilesByHandle, type SchoolPolicy } from "../src/lib/enrich";
+import { type EnrichContext, applyEnrichment, profilesByHandle, type SchoolPolicy, schoolPolicyFrom } from "../src/lib/enrich";
 import { withMembershipStamp } from "../src/lib/syndication-index";
-import { type AiTagJob, fetchPoster, runAiTagging } from "../src/lib/ai-tagging";
+import { type AiTagJob, fetchPoster, runAiTagging, taggedUnderOldRules } from "../src/lib/ai-tagging";
 import { ESTIMATED_TOKENS_PER_CLIP, MODEL, tagWithClaude } from "../src/lib/enrich-llm";
 import { diffFields, updateChanged } from "../src/lib/row-update";
 import { allProfiles, dashboardApiKey, fetchRoster, importRoster } from "../src/lib/roster";
@@ -196,7 +197,7 @@ async function main(): Promise<void> {
 
   // ── policy + channels ───────────────────────────────────────────────────
   const { Item: policyRow } = await db.send(new GetCommand({ TableName: table, Key: schoolPolicyKey() }));
-  const policy: SchoolPolicy = { blockedSchools: Array.isArray(policyRow?.["blockedSchools"]) ? (policyRow!["blockedSchools"] as string[]) : [] };
+  const policy: SchoolPolicy = schoolPolicyFrom(policyRow);
   if (APPLY && (!policyRow || !Array.isArray(policyRow["blockedSchools"]))) {
     await db.send(new PutCommand({ TableName: table, Item: { ...schoolPolicyKey(), ...(policyRow ?? {}), blockedSchools: policy.blockedSchools, updatedAt: new Date().toISOString() } }));
   }
@@ -265,7 +266,8 @@ async function main(): Promise<void> {
         schoolPolicy: policy,
       };
     };
-    const todo = enriched.filter((r) => flag("ai-retag") || typeof r["aiTaggedAt"] !== "string");
+    // --ai: never-tagged rows. --ai-stale: also rows tagged under older rules. --ai-retag: every row.
+    const todo = enriched.filter((r) => flag("ai-retag") || typeof r["aiTaggedAt"] !== "string" || (flag("ai-stale") && taggedUnderOldRules(r)));
     const estimate = {
       clips: todo.length,
       model: MODEL,

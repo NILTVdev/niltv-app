@@ -40,7 +40,7 @@ import { Channel, Content, Profile } from "@niltv/types";
 import type { ScheduledHandler } from "aws-lambda";
 import { channelContentGsi1Pk, channelKey, configKey, contentKey, getDocClient, profileKey, schoolPolicyKey } from "../../lib/db";
 import { type AiTagJob, anthropicKeyFromSsm, fetchPoster, needsAiTagging, runAiTagging } from "../../lib/ai-tagging";
-import { type EnrichContext, applyEnrichment, profilesByHandle, type SchoolPolicy } from "../../lib/enrich";
+import { type EnrichContext, applyEnrichment, profilesByHandle, type SchoolPolicy, schoolPolicyFrom } from "../../lib/enrich";
 import { anthropicClient, tagWithClaude } from "../../lib/enrich-llm";
 import { defaultLibrarySyncDeps, runLibrarySync } from "../../lib/library-sync";
 import { allProfiles } from "../../lib/roster";
@@ -521,13 +521,12 @@ export const OWN_ACCOUNT_ALIASES = ["trueblue_tv", "nil.tv", "nil_tv", "niltv_",
 export async function loadEnrichRun(table: string, accounts: Iterable<string>): Promise<EnrichRun> {
   const profiles = await allProfiles(table);
   const { Item: policy } = await getDocClient().send(new GetCommand({ TableName: table, Key: schoolPolicyKey() }));
-  const blocked = Array.isArray(policy?.["blockedSchools"]) ? (policy!["blockedSchools"] as string[]) : [];
   const ignore = Array.isArray(policy?.["ignoreHandles"]) ? (policy!["ignoreHandles"] as string[]) : [];
   return {
     profilesByHandle: profilesByHandle(profiles.filter((p) => !String(p["id"]).startsWith("p-"))),
     ownAccounts: new Set([...Object.keys(CHANNEL_NAMES), ...OWN_ACCOUNT_ALIASES, ...accounts].map((a) => a.toLowerCase())),
     ignoreHandles: new Set(ignore.map((h) => h.toLowerCase())),
-    schoolPolicy: { blockedSchools: blocked },
+    schoolPolicy: schoolPolicyFrom(policy),
   };
 }
 

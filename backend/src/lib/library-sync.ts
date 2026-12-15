@@ -303,10 +303,14 @@ export function libraryItemFor(row: Item, ctx: LibraryContext): DashboardLibrary
     moods: strings(row["moods"]),
     safety: {
       profanity: flag(record(row["safety"])["profanity"]),
-      third_party_logos: flag(record(row["safety"])["thirdPartyLogos"]),
+      // Retired with rules version 2; the field stays in the payload, always null.
+      third_party_logos: null,
       copyrighted_music: flag(record(row["safety"])["copyrightedMusic"]),
       minors: flag(record(row["safety"])["minors"]),
+      college_marks: flag(record(row["safety"])["collegeMarks"]),
     },
+    school_blocked: flag(record(row["schoolBlock"])["blocked"]),
+    blocked_schools: strings(record(row["schoolBlock"])["schools"]),
     tags: strings(row["tags"]),
     asset_type: libraryAssetType(row),
     series_id: seriesId,

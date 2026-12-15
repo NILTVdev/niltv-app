@@ -90,15 +90,19 @@ export function baseEligibility(row: Item, series?: Item, now: Date = new Date()
 /** Prefix of the eligibility reasons the partner safety flags add. */
 export const SAFETY_REASON = "safety flag:";
 
+/**
+ * The flags that hold a clip. Two flags on the row are deliberately absent:
+ * `copyrightedMusic` only sends a clip to review (see `reviewReasons` in
+ * enrich.ts), and `collegeMarks` is recorded and enforced nowhere. The
+ * retired `thirdPartyLogos` of older rows is ignored.
+ */
 const SAFETY_FLAGS: Array<[string, string]> = [
   ["profanity", "profanity"],
-  ["thirdPartyLogos", "third-party logos"],
-  ["copyrightedMusic", "copyrighted music"],
   ["minors", "minors on screen"],
 ];
 
 /**
- * A partner safety flag set to true (by the Claude pass or a person) holds the
+ * A holding safety flag set to true (by the Claude pass or a person) keeps the
  * clip off the partner feed until a person clears it. Unchecked (null or
  * absent) flags do not hold anything back, so rows tagged before the pass
  * existed keep today's eligibility.

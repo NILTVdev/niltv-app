@@ -16,7 +16,7 @@
  *   line; an API error leaves the batch for the next run.
  */
 import { createHash } from "node:crypto";
-import type { AiTagVerdict } from "@niltv/types";
+import { AI_RULES_VERSION, type AiTagVerdict } from "@niltv/types";
 import type { TagBatchResult, TagImage, TagInput } from "./enrich-llm";
 import { extractHandles } from "./enrich";
 import type { Item } from "./shape";
@@ -39,6 +39,18 @@ const record = (v: unknown): Item => (typeof v === "object" && v !== null && !Ar
 /** Short, stable hash of the caption Claude saw. Whitespace at the ends does not count as a change. */
 export function captionHash(caption: string | null | undefined): string {
   return createHash("sha256").update((caption ?? "").trim()).digest("hex").slice(0, 16);
+}
+
+/**
+ * Was this row last tagged under older rules than the ones in force? A tagged
+ * row with no version is version 1. The hourly run does not act on this (it
+ * would re-tag the whole library with posters only); the backfill does, with
+ * `--ai-stale`.
+ */
+export function taggedUnderOldRules(row: { aiTaggedAt?: unknown; aiRulesVersion?: unknown }): boolean {
+  if (typeof row.aiTaggedAt !== "string") return false;
+  const version = typeof row.aiRulesVersion === "number" ? row.aiRulesVersion : 1;
+  return version < AI_RULES_VERSION;
 }
 
 /**
@@ -115,6 +127,7 @@ export function tagInputFor(row: Item, caption: string): TagInput {
     mentions: extractHandles(caption),
     ...(school ? { posterSchool: school } : {}),
     ...(str(row["athleteSport"]) ? { athleteSport: str(row["athleteSport"]) } : {}),
+    ...(typeof row["duration"] === "number" && row["duration"] > 0 ? { durationSec: row["duration"] } : {}),
   };
 }
 
@@ -224,7 +237,7 @@ export async function runAiTagging(jobs: readonly AiTagJob[], deps: AiTagRunDeps
     for (const job of batch) {
       const id = String(job.row["id"]);
       const verdict: AiTagVerdict | undefined = out.verdicts.get(id);
-      const stamp = { aiTaggedAt: at, aiCaptionHash: captionHash(job.caption) };
+      const stamp = { aiTaggedAt: at, aiCaptionHash: captionHash(job.caption), aiRulesVersion: AI_RULES_VERSION };
       if (verdict) result.tagged.push({ ...job.row, ...stamp, aiVerdict: verdict });
       else if (out.refused) {
         // Recorded as tried so a declined clip is not paid for every hour;

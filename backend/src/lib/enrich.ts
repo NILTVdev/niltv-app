@@ -14,11 +14,13 @@
  * edits, known facts and clear rules: see `applyEnrichment`.
  */
 import {
+  AI_RULES_VERSION,
   type AiSuggestion,
   AiTagVerdict,
   ContentQc,
   ContentRights,
   type ContentType,
+  type SchoolBlock,
   type Sport,
   TAGGABLE_SPORTS,
   type TagProvenance,
@@ -430,6 +432,49 @@ export function profilesByHandle(profiles: readonly Item[]): Map<string, Item> {
 export interface SchoolPolicy {
   /** display names of schools whose marks are blocked from syndication */
   blockedSchools: string[];
+  /**
+   * Schools cleared for distribution outside our own surfaces
+   * (`distributionClearedSchools` on POLICY#schools). Absent means the
+   * default list. It only feeds the `schoolBlock` tag, which nothing enforces.
+   */
+  distributionClearedSchools?: string[];
+}
+
+/** The schools cleared for outside distribution when the policy row names none. */
+export const DEFAULT_DISTRIBUTION_CLEARED_SCHOOLS = ["Duke"];
+
+/** POLICY#schools row → the policy the pass reads. A missing row or field falls back to the defaults. */
+export function schoolPolicyFrom(row: Item | undefined): SchoolPolicy {
+  const list = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.filter((s): s is string => typeof s === "string" && s.length > 0) : undefined);
+  const cleared = list(row?.["distributionClearedSchools"]);
+  return { blockedSchools: list(row?.["blockedSchools"]) ?? [], ...(cleared ? { distributionClearedSchools: cleared } : {}) };
+}
+
+/** "Duke University" and "duke" are the same school. */
+const schoolKey = (name: string): string =>
+  name
+    .toLowerCase()
+    .replace(/\b(the|university|univ\.?|college)\b/g, " ")
+    .replace(/\bof\b\s*$/g, " ")
+    .replace(/[^a-z0-9&]+/g, " ")
+    .trim();
+
+/**
+ * The school barrier: is any school on the clip outside the cleared list?
+ * A clip with no school on it is not blocked. This is a tag only. It does
+ * not change eligibility, QC or any feed.
+ */
+export function schoolBlockFor(schools: readonly string[], policy: SchoolPolicy): SchoolBlock {
+  const cleared = new Set((policy.distributionClearedSchools ?? DEFAULT_DISTRIBUTION_CLEARED_SCHOOLS).map(schoolKey));
+  const blocked: string[] = [];
+  const seen = new Set<string>();
+  for (const school of schools) {
+    const key = schoolKey(school);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    if (!cleared.has(key)) blocked.push(school);
+  }
+  return { blocked: blocked.length > 0, schools: blocked };
 }
 
 /**
@@ -541,7 +586,8 @@ export function applyEnrichment(row: Item, ctx: EnrichContext): Item {
   }
   if (owned("schools")) {
     const others: string[] = [];
-    for (const name of ai?.otherSchools ?? []) {
+    // A school whose marks are on screen is a school the clip shows.
+    for (const name of [...(ai?.otherSchools ?? []), ...(ai?.collegeMarkSchools ?? [])]) {
       const known = schoolIndex.get(name.toLowerCase());
       if (known) others.push(known);
       else suggestions.push({ field: "school", value: name });
@@ -557,6 +603,14 @@ export function applyEnrichment(row: Item, ctx: EnrichContext): Item {
   // skit, stored as none-visible). Without a verdict the weaker caption and
   // roster hints stand as before.
   const sport = inferSport(str(source["caption"]), str(lead?.["sport"]));
+  // `multi-sport` is retired. Once Claude has looked at the clip, a row still
+  // carrying it (a staff label from the taxonomy sheet included) is handed
+  // back to the pass: the primary sport and the `sports` list say it better.
+  if (ai && row["sport"] === "multi-sport" && overrides.has("sport")) {
+    overrides.delete("sport");
+    next["overrides"] = [...overrides];
+    delete sources["sport"];
+  }
   if (owned("sport")) {
     if (sport.via === "hashtag" && sport.sport) {
       next["sport"] = sport.sport;
@@ -636,10 +690,25 @@ export function applyEnrichment(row: Item, ctx: EnrichContext): Item {
       mark("moods", "claude", ai.confidence.moods);
     }
     if (owned("safety")) {
-      next["safety"] = { ...ai.safety };
+      next["safety"] = safetyFrom(ai);
       mark("safety", "claude", ai.confidence.safety);
     }
+    // What only a verdict made with frames, a transcript or audio can say.
+    // A poster-only verdict leaves these as they were.
+    if (owned("hook") && ai.hook !== undefined) next["hook"] = ai.hook;
+    if (owned("keyMoments") && ai.keyMoments !== undefined) next["keyMoments"] = ai.keyMoments;
+    if (owned("editNotes") && ai.editNotes !== undefined) next["editNotes"] = ai.editNotes;
+    if (owned("onScreenText") && ai.onScreenText !== undefined) next["onScreenText"] = ai.onScreenText;
+    if (owned("audioType") && ai.audioType) next["audioType"] = ai.audioType;
     next["aiSuggestions"] = uniqSuggestions(suggestions);
+  }
+
+  // The school barrier: every school on the clip (the poster's, any other
+  // named or shown, any whose marks are on screen, known to us or not)
+  // against the cleared list. Recorded on every clip; enforced nowhere.
+  if (owned("schoolBlock")) {
+    const onClip = uniq([str(next["school"]), ...strList(next["schools"]), ...(ai?.otherSchools ?? []), ...(ai?.collegeMarkSchools ?? [])]);
+    next["schoolBlock"] = schoolBlockFor(onClip, ctx.schoolPolicy);
   }
 
   // Editorial. A row with no source caption falls back to its description,
@@ -697,8 +766,28 @@ export function applyEnrichment(row: Item, ctx: EnrichContext): Item {
 /** Every field the tagging standard covers; an override on any of them is recorded as a staff tag. */
 export const TAG_FIELDS = [
   "school", "schools", "sport", "sports", "athleteSport", "contentType", "contentTypes", "categories", "brands",
-  "setting", "moods", "safety", "summary", "keywords",
+  "setting", "moods", "safety", "summary", "keywords", "schoolBlock", "hook", "keyMoments", "editNotes", "onScreenText", "audioType",
 ] as const;
+
+const strList = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && v.length > 0) : []);
+
+/**
+ * The row's safety flags from a stored verdict, under the rules in force.
+ * A verdict made under rules version 1 judged music and speech from a still
+ * image and flagged every logo, so only its `minors` answer is kept, and its
+ * profanity answer when true (a caption can show that); the rest read as
+ * not checked. `thirdPartyLogos` is never carried over.
+ */
+export function safetyFrom(ai: AiTagVerdict): Record<string, boolean | null> {
+  const current = (ai.rulesVersion ?? 1) >= AI_RULES_VERSION;
+  const heard = current && ai.evidence?.transcript === true;
+  return {
+    profanity: heard || ai.safety.profanity === true ? ai.safety.profanity : null,
+    copyrightedMusic: current && ai.evidence?.audio === true ? ai.safety.copyrightedMusic : null,
+    minors: ai.safety.minors,
+    collegeMarks: current ? (ai.safety.collegeMarks ?? null) : null,
+  };
+}
 
 const TAGGABLE: ReadonlySet<string> = new Set(TAGGABLE_SPORTS);
 
@@ -767,22 +856,29 @@ export function qcFor(row: Item, ctx: Pick<EnrichContext, "series" | "now">): Co
   if (!hasFile) reasons.push("no playable file");
   if (!hasPoster) reasons.push("no poster");
 
+  // A short clip with nothing usable in its caption is that way by nature:
+  // it keeps its safety checks and leaves the tagging and title queues.
+  const minor = isMinorClip(row);
   const titleWordCount = String(row["title"] ?? "").split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
   const site: ContentQc["site"] = app === "ready" && titleWordCount >= 2 ? "ready" : app === "ready" ? "needs-tagging" : app;
-  if (titleWordCount < 2) reasons.push("title under two words");
+  if (titleWordCount < 2 && !minor) reasons.push("title under two words");
   // A title a rule made up (from a handle, the channel, one word of caption)
   // waits for a person until someone writes one; a staff title is an override.
   const overrides = Array.isArray(row["overrides"]) ? (row["overrides"] as string[]) : [];
-  if (typeof row["titleSource"] === "string" && RULE_TITLE_SOURCES.has(row["titleSource"]) && !overrides.includes("title")) {
+  if (!minor && typeof row["titleSource"] === "string" && RULE_TITLE_SOURCES.has(row["titleSource"]) && !overrides.includes("title")) {
     reasons.push(TITLE_NEEDS_WRITING);
   }
 
   const tagging: string[] = [];
-  if (typeof row["incompleteProfile"] === "string") tagging.push("athlete profile incomplete");
-  if (!row["sport"]) tagging.push("sport unknown");
-  if (!row["contentType"]) tagging.push("content type unknown");
-  if (Array.isArray(row["unresolvedHandles"]) && (row["unresolvedHandles"] as string[]).length > 0) tagging.push("unresolved handles");
-  tagging.push(...reviewReasons(row));
+  if (!minor) {
+    if (typeof row["incompleteProfile"] === "string") tagging.push("athlete profile incomplete");
+    if (!row["sport"]) tagging.push("sport unknown");
+    if (!row["contentType"]) tagging.push("content type unknown");
+    if (Array.isArray(row["unresolvedHandles"]) && (row["unresolvedHandles"] as string[]).length > 0) tagging.push("unresolved handles");
+    tagging.push(...reviewReasons(row));
+  }
+  // Music with no speech over it asks for a look. It does not hold the clip.
+  if (isRecord(row["safety"]) && row["safety"]["copyrightedMusic"] === true) tagging.push(MUSIC_REVIEW);
   const base = baseEligibility(row, ctx.series, now);
   // Safety flags hold a clip for review, not for a rights decision.
   const rightsReasons = base.reasons.filter((r) => !r.startsWith(SAFETY_REASON) && /rights|music|marks|expired|available/.test(r));
@@ -800,6 +896,27 @@ export function qcFor(row: Item, ctx: Pick<EnrichContext, "series" | "now">): Co
     reasons: [...new Set(reasons)],
     at: now.toISOString(),
   });
+}
+
+/** The review reason for a clip whose audio is music with no speech over it. */
+export const MUSIC_REVIEW = "music check";
+
+/** A clip this short with a caption this thin is not worth a person's time to tag or title. */
+export const MINOR_CLIP_MAX_SECONDS = 15;
+
+/**
+ * A short post with no description: under the length cap and fewer than two
+ * real words in its caption. Some content is like this by nature, so it stays
+ * out of the tagging and title queues. A clip with no known length is never
+ * minor, and neither is an episode.
+ */
+export function isMinorClip(row: Item): boolean {
+  const duration = row["duration"];
+  if (typeof duration !== "number" || duration <= 0 || duration > MINOR_CLIP_MAX_SECONDS) return false;
+  if (row["assetType"] === "episode") return false;
+  const source = isRecord(row["source"]) ? row["source"] : {};
+  const caption = str(source["caption"]) ?? "";
+  return titleWords(titleCandidate(caption)).length < 2;
 }
 
 /** Below this, a primary tag from a rule or Claude waits for a person. */
