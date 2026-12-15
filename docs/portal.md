@@ -17,7 +17,7 @@ postings, the Content Hub, page change requests and help.
 
 Everyone signs in with their niltv.com account (the website's Cognito client).
 It is one account: a password changed or reset on either site changes it for
-both. Accounts are made on niltv.com. The portal also has a Create account
+both. The public sign-up is on niltv.com. The portal also has a Create account
 form, but it is not public: it opens only from an invite link that names the
 address (`/create-account?email=...`), with that address fixed, and sends the
 same sign-up as niltv.com (name, email, password, birthdate; the pool's
@@ -29,10 +29,12 @@ no screen tells people how to get access. A sign-in alone gets nothing: the port
   With a confirmed account they are added at once. Without one,
   `POST /v1/members` answers 202 and saves an invite
   (`PORTAL#INVITES / EMAIL#{email}`) with the role and details given, and the
-  notifier emails a link to `https://niltv.com/?account=create&email=...&next=portal`.
-  niltv.com opens its sign-up there and, once the account is signed in, sends
-  the tab to the portal (`?from=niltv&email=...`; the destination is the
-  site's `portalUrl` config, never the link). The first portal request from an
+  notifier emails a link to the portal's `/create-account?email=...`. A session
+  saved in that browser for another address is signed out there first. If the
+  address already has an account, the form says so and switches to sign-in.
+  After the email code the form signs them in. Older invite links on niltv.com
+  (`?account=create&email=...&next=portal`) forward to the same portal form.
+  The first portal request from an
   account whose verified email matches the invite makes them a member and
   clears the invite (`lib/portal/join.ts`). Team and Guests list open invites
   with Resend (at most once an hour) and Cancel. A sign-up left unfinished on
@@ -51,13 +53,12 @@ no screen tells people how to get access. A sign-in alone gets nothing: the port
   them on Athletes under the No account yet status. Once `welcomeEmail` is on,
   the sync sends each one an invite, retried daily until one really goes out.
   An admin can also send one by hand, whatever the switch says, at most once a
-  day per person. The invite links to the niltv.com sign-up with
-  `&next=portal`, so the new account lands on the portal. Their first portal
-  request with that verified email connects them at once (as the sync would:
-  `ready` until `autoEnableAthletes` is on) and clears the row; otherwise the
-  next sync does. A `/create-account?email=...` link opens the portal's
-  Create account form for that address only. If they used another address, an
-  admin links it from the same row.
+  day per person. The invite links to the portal's Create account form for
+  that address (`/create-account?email=...`), as staff invites do. Their first
+  portal request with that verified email connects them at once (as the sync
+  would: `ready` until `autoEnableAthletes` is on) and clears the row;
+  otherwise the next sync does. If they used another address, an admin links
+  it from the same row.
 - **Applicants** (the first tab on Athletes) lists every niltv.com application
   that is not declined, live from the dashboard (`GET /v1/athletes/applicants`),
   with five checks: niltv.com account, application approved, agreement signed,

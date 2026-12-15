@@ -9,6 +9,7 @@ import { SESSION_ENDED, api, isApiError, onUnauthorized } from "./api";
 import { restoreSession, signOut } from "./auth";
 import { missingConfig } from "./config";
 import { clearOutbox } from "./lib/outbox";
+import { inviteFromUrl } from "./lib/signup";
 import { browserZone } from "./lib/time";
 import { Portal } from "./Portal";
 import { ME_POLL_MS, qk } from "./queries";
@@ -100,10 +101,17 @@ function AuthGate() {
 
   useEffect(() => {
     void restoreSession().then((restored) => {
-      if (restored.ended) sessionEnded();
-      else setEmail(restored.email);
+      if (restored.ended) return sessionEnded();
+      // An invite link is for one address. Signed in as someone else, the
+      // saved session goes so the invite's Create account form can show.
+      const invite = inviteFromUrl(window.location.pathname, window.location.search);
+      if (restored.email && invite.create) {
+        if (restored.email.trim().toLowerCase() !== invite.email) return void signOutNow();
+        window.history.replaceState(null, "", "/");
+      }
+      setEmail(restored.email);
     });
-  }, [sessionEnded]);
+  }, [sessionEnded, signOutNow]);
 
   const signedIn = useCallback((next: string) => {
     setEnded(false);

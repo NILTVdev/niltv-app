@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { inviteFromUrl, latestBirthdate, returnFromSite } from "./signup";
+import { inviteFromUrl, latestBirthdate } from "./signup";
 
 describe("inviteFromUrl", () => {
-  it("reads the address from an old invite link", () => {
+  it("reads the address from an invite link", () => {
     expect(inviteFromUrl("/create-account", "?email=jordan%2Bnil%40example.edu")).toEqual({
       create: true,
       email: "jordan+nil@example.edu",
@@ -21,16 +21,6 @@ describe("inviteFromUrl", () => {
   it("ignores every other path", () => {
     expect(inviteFromUrl("/", "?email=a@example.com")).toEqual({ create: false, email: "" });
     expect(inviteFromUrl("/messages", "")).toEqual({ create: false, email: "" });
-  });
-});
-
-describe("returnFromSite", () => {
-  it("reads the address niltv.com sends back after sign-up", () => {
-    expect(returnFromSite("?from=niltv&email=casey%40example.com")).toEqual({ back: true, email: "casey@example.com" });
-  });
-
-  it("ignores an address without the marker", () => {
-    expect(returnFromSite("?email=casey@example.com")).toEqual({ back: false, email: "" });
   });
 });
 

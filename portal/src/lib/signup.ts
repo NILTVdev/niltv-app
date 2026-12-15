@@ -1,8 +1,7 @@
 /**
- * Portal and niltv.com share one account. Invite emails send people to
- * niltv.com to make it, and niltv.com sends them back here once it exists
- * (?from=niltv&email=...). The portal's own Create account form opens only
- * from an invite link that names the address (/create-account?email=...).
+ * Portal and niltv.com share one account. Invite emails link to the portal's
+ * Create account form (/create-account?email=...), which opens only from such
+ * a link and only for that address. Older niltv.com invite links forward here.
  */
 
 export const CREATE_ACCOUNT_PATH = "/create-account";
@@ -16,13 +15,6 @@ export function inviteFromUrl(pathname: string, search: string): { create: boole
   const email = onPath ? (new URLSearchParams(search).get("email") ?? "").trim().toLowerCase().slice(0, 254) : "";
   const create = onPath && email.includes("@");
   return { create, email: create ? email : "" };
-}
-
-/** Back from niltv.com sign-up: sign-in opens with the address filled in. */
-export function returnFromSite(search: string): { back: boolean; email: string } {
-  const params = new URLSearchParams(search);
-  const back = params.get("from") === "niltv";
-  return { back, email: back ? (params.get("email") ?? "").trim().slice(0, 254) : "" };
 }
 
 /** Today minus `years`, as YYYY-MM-DD: the latest birthdate the form accepts. */

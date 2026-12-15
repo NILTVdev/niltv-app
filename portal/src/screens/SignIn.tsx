@@ -7,8 +7,8 @@
  * gets portal access only through the invite or roster match.
  */
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { NotConfirmedError, confirmPassword, confirmSignUp, forgotPassword, resendCode, signIn, signUp } from "../auth";
-import { inviteFromUrl, latestBirthdate, returnFromSite } from "../lib/signup";
+import { AccountExistsError, NotConfirmedError, confirmPassword, confirmSignUp, forgotPassword, resendCode, signIn, signUp } from "../auth";
+import { inviteFromUrl, latestBirthdate } from "../lib/signup";
 import { LegalLinks } from "../ui/bits";
 import { Mark } from "../ui/Brand";
 import { PasswordField } from "../ui/PasswordField";
@@ -21,9 +21,8 @@ const MIN_AGE = 13;
 /** `notice` explains why sign-in is showing, such as a session that ended. */
 export function SignIn({ onSignedIn, notice: initialNotice }: { onSignedIn: (email: string) => void; notice?: string }) {
   const [invite] = useState(() => inviteFromUrl(window.location.pathname, window.location.search));
-  const [fromSite] = useState(() => returnFromSite(window.location.search));
   const [mode, setMode] = useState<Mode>(invite.create ? "signup" : "signin");
-  const [email, setEmail] = useState(invite.email || fromSite.email);
+  const [email, setEmail] = useState(invite.email);
   const [name, setName] = useState("");
   const [birthdate, setBirthdate] = useState("");
   const [password, setPassword] = useState("");
@@ -31,10 +30,7 @@ export function SignIn({ onSignedIn, notice: initialNotice }: { onSignedIn: (ema
   const [newPassword, setNewPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(
-    initialNotice ??
-      (fromSite.back ? "Your niltv.com account is ready. Sign in with the same email and password to open the portal." : null),
-  );
+  const [notice, setNotice] = useState<string | null>(initialNotice ?? null);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   const titles: Record<Mode, string> = {
@@ -51,7 +47,7 @@ export function SignIn({ onSignedIn, notice: initialNotice }: { onSignedIn: (ema
 
   /** Signed in: drop an old invite path so a sign-out does not show its notice again. */
   const finish = (signedIn: string) => {
-    if (invite.create || fromSite.back) window.history.replaceState(null, "", "/");
+    if (invite.create) window.history.replaceState(null, "", "/");
     onSignedIn(signedIn);
   };
 
@@ -91,8 +87,14 @@ export function SignIn({ onSignedIn, notice: initialNotice }: { onSignedIn: (ema
     e.preventDefault();
     if (!name.trim() || !birthdate) return setError("Name and birthdate are required.");
     void run(async () => {
-      await signUp({ email: invite.email, password, name, birthdate });
       setEmail(invite.email);
+      try {
+        await signUp({ email: invite.email, password, name, birthdate });
+      } catch (err) {
+        if (!(err instanceof AccountExistsError)) throw err;
+        setPassword("");
+        return switchTo("signin", `${invite.email} already has a niltv.com account. Sign in with it to open the portal.`);
+      }
       switchTo("confirm", `We sent a confirmation code to ${invite.email}.`);
     });
   };

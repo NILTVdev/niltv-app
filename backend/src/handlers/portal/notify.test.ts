@@ -300,7 +300,7 @@ describe("account invites", () => {
     const [to, email] = m.sendEmail.mock.calls[0]!;
     expect(to).toBe("jordan+nil@example.edu");
     expect(email.paragraphs.join(" ")).toContain("jordan+nil@example.edu");
-    expect(email.button.path).toBe("https://niltv.com/?account=create&email=jordan%2Bnil%40example.edu&next=portal");
+    expect(email.button.path).toBe("/create-account?email=jordan%2Bnil%40example.edu");
     expect(m.markInviteSent).toHaveBeenCalledWith(7, NOW);
   });
 
@@ -421,7 +421,7 @@ describe("member invites", () => {
     const [to, email] = m.sendEmail.mock.calls[0]!;
     expect(to).toBe("new@example.com");
     expect(email.lead).toBe("Sam T. added you to the NIL TV Portal.");
-    expect(email.button.path).toBe("https://niltv.com/?account=create&email=new%40example.com&next=portal");
+    expect(email.button.path).toBe("/create-account?email=new%40example.com");
     expect(m.markInviteMailed).toHaveBeenCalledWith("new@example.com", NOW);
   });
 

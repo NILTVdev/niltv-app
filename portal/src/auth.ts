@@ -131,6 +131,14 @@ export class NotConfirmedError extends Error {
   }
 }
 
+/** Sign-up for an address that already has an account: sign in instead. */
+export class AccountExistsError extends Error {
+  constructor() {
+    super("That email already has an account. Sign in instead.");
+    this.name = "AccountExistsError";
+  }
+}
+
 const codeOf = (err: unknown): string | undefined =>
   (err as { code?: string; name?: string } | undefined)?.code ?? (err as { name?: string } | undefined)?.name;
 
@@ -147,7 +155,7 @@ function friendly(err: unknown): Error {
     case "UserNotConfirmedException":
       return new NotConfirmedError();
     case "UsernameExistsException":
-      return new Error("That email already has an account. Sign in instead.");
+      return new AccountExistsError();
     case "UserLambdaValidationException":
       return new Error(raw.includes("AGE_MINIMUM") ? "You are too young for a NIL TV account." : "Check your birthdate and try again.");
     case "CodeMismatchException":
