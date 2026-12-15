@@ -26,6 +26,7 @@ import { patchMember, qk, useMembers } from "../queries";
 import { Check, Empty, ErrorNote, Loading, PageHead, Pill } from "../ui/bits";
 import { useMe } from "../ui/me";
 import { useToast } from "../ui/Toast";
+import { PendingInvites, useAfterAdd } from "../ui/Invites";
 import { SettingsForm } from "./team/SettingsForm";
 
 type RoleFilter = "all" | "team" | "athlete" | "guest";
@@ -110,6 +111,7 @@ export function Team() {
         </div>
       ) : null}
       {shown.some((m) => m.sub === me.sub) ? <p className="hint">You cannot change your own role or status.</p> : null}
+      <PendingInvites roles={["staff", "admin"]} title="Invited staff" />
 
       <SettingsForm />
       <AccessMatrix />
@@ -232,14 +234,11 @@ function AddStaff({ onDone }: { onDone: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const allowed = desksFor(role);
 
+  const afterAdd = useAfterAdd((name, role) => `${name} is now ${ROLE_LABELS[role].toLowerCase()}.`);
   const add = useMutation({
     mutationFn: (input: ReturnType<typeof MemberAddRequest.parse>) => api.addMember(input),
-    onSuccess: (member) => {
-      qc.setQueryData<MemberListResponse>(qk.members, (old) =>
-        old ? { members: [...old.members.filter((m) => m.sub !== member.sub), member] } : old,
-      );
-      void qc.invalidateQueries({ queryKey: qk.members });
-      toast(`${member.name} is now ${ROLE_LABELS[member.role].toLowerCase()}.`);
+    onSuccess: (result) => {
+      afterAdd(result);
       onDone();
     },
     onError: (err) => setError(errorText(err)),
@@ -262,7 +261,7 @@ function AddStaff({ onDone }: { onDone: () => void }) {
     <div className="panel">
       <form onSubmit={submit} noValidate aria-labelledby="add-staff-h">
         <h3 id="add-staff-h">Add staff</h3>
-        <p className="note">They need a niltv.com account first. Use the email they signed up with.</p>
+        <p className="note">Use the email they sign in to niltv.com with. No account yet? We email them a link to make one, and they join when they first sign in.</p>
         <div className="two">
           <div className="field">
             <label htmlFor="as-email">Email</label>

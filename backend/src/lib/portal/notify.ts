@@ -33,7 +33,9 @@ export type PortalNotice =
   | { type: "help"; sub: string; topic: HelpTopic; message: string }
   | { type: "welcome"; sub: string }
   /** an accepted athlete with no account: ask them to create one */
-  | { type: "invite"; applicationId: number };
+  | { type: "invite"; applicationId: number }
+  /** someone staff added before they had an account: ask them to create one */
+  | { type: "member.invite"; email: string };
 
 let sqs: SQSClient | undefined;
 const getSqs = (): SQSClient => (sqs ??= new SQSClient({}));

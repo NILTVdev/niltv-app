@@ -16,8 +16,25 @@ postings, the Content Hub, page change requests and help.
 ## Who can sign in
 
 Everyone signs in with their niltv.com account (the website's Cognito client).
-A sign-in alone gets nothing: the portal needs an active `USER#{sub} / PORTAL`
-row. Roles are `athlete`, `guest`, `staff` and `admin`.
+It is one account: a password changed or reset on either site changes it for
+both. The account can be made on niltv.com or on the portal's Create account
+form, which sends the same sign-up (name, email, password, birthdate; the
+pool's pre-sign-up trigger refuses anyone under 13). A sign-in alone gets
+nothing: the portal needs an active `USER#{sub} / PORTAL` row. Roles are
+`athlete`, `guest`, `staff` and `admin`.
+
+- **Invites.** Staff add people by email on Team (staff, admin) or Guests.
+  With a confirmed account they are added at once. Without one,
+  `POST /v1/members` answers 202 and saves an invite
+  (`PORTAL#INVITES / EMAIL#{email}`) with the role and details given, and the
+  notifier emails a link to `https://niltv.com/?account=create&email=...&next=portal`.
+  niltv.com opens its sign-up there and, once the account is signed in, sends
+  the tab to the portal (`?from=niltv&email=...`; the destination is the
+  site's `portalUrl` config, never the link). The first portal request from an
+  account whose verified email matches the invite makes them a member and
+  clears the invite (`lib/portal/join.ts`). Team and Guests list open invites
+  with Resend (at most once an hour) and Cancel. A sign-up left unfinished on
+  the address for over an hour is cleared when the invite goes out.
 
 - **Athletes** come from dashboard onboarding. On prod, every 30 minutes
   `portal-roster-sync` reads accepted applications (agreement signed and
@@ -32,12 +49,13 @@ row. Roles are `athlete`, `guest`, `staff` and `admin`.
   them on Athletes under the No account yet status. Once `welcomeEmail` is on,
   the sync sends each one an invite, retried daily until one really goes out.
   An admin can also send one by hand, whatever the switch says, at most once a
-  day per person. The invite links to the niltv.com sign-up
-  (`https://niltv.com/?account=create&email=...`). The portal has no sign-up of
-  its own: the person makes the account on niltv.com, and the next sync connects
-  them and clears the row. An old `/create-account` link opens sign-in with a
-  pointer to niltv.com. If they used another address, an admin links it from the
-  same row.
+  day per person. The invite links to the niltv.com sign-up with
+  `&next=portal`, so the new account lands on the portal. Their first portal
+  request with that verified email connects them at once (as the sync would:
+  `ready` until `autoEnableAthletes` is on) and clears the row; otherwise the
+  next sync does. An old `/create-account` link opens the portal's Create
+  account form with the address filled in. If they used another address, an
+  admin links it from the same row.
 - **Applicants** (the first tab on Athletes) lists every niltv.com application
   that is not declined, live from the dashboard (`GET /v1/athletes/applicants`),
   with five checks: niltv.com account, application approved, agreement signed,
@@ -116,6 +134,7 @@ All in the stage's single table. Keys are built only in `src/lib/db.ts`.
 | Member | `USER#{sub} / PORTAL` | role, status, roster fields, desks, notification settings, `lastSeenAt`; GSI1 `PORTAL#MEMBERS` |
 | Settings | `PORTAL#CONFIG / META` | desk emails, support email, auto-enable, welcome and invite emails, the two notification switches |
 | Pending athlete | `PORTAL#PENDING / APP#{applicationId}` | an accepted athlete with no confirmed account: name, email, campus, sport, `firstSeenAt`, `invitedAt` |
+| Member invite | `PORTAL#INVITES / EMAIL#{email}` | someone staff added before they had an account: role, name, desks, note, who invited, `queuedAt`, `sentAt` |
 | Conversation | `CONV#{id} / META` | `seq` counts messages; GSI1 `CONVS#ALL` or `DESK#{desk}` |
 | Message | `CONV#{id} / MSG#{ulid}` | `hidden` for staff moderation |
 | Retry guard | `CONV#{id} / CMID#{clientMsgId}` | a resent message lands once |

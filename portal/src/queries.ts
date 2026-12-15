@@ -17,6 +17,7 @@ export const qk = {
   pushDevices: ["push-devices"] as const,
   members: ["members"] as const,
   pending: ["pending"] as const,
+  invites: ["invites"] as const,
   applicants: ["applicants"] as const,
   events: ["events"] as const,
   availability: ["availability"] as const,

@@ -389,6 +389,14 @@ export const pendingAthleteKey = (applicationId: number): TableKey => ({
   SK: `APP#${applicationId}`,
 });
 
+export const MEMBER_INVITES_PK = "PORTAL#INVITES";
+
+/** PORTAL#INVITES / EMAIL#{email}: someone added before they had an account. */
+export const memberInviteKey = (email: string): TableKey => ({
+  PK: MEMBER_INVITES_PK,
+  SK: `EMAIL#${email.trim().toLowerCase()}`,
+});
+
 /** CONV#{id} / META — a conversation (channel, group or desk thread). */
 export const convKey = (convId: string): TableKey => ({ PK: `CONV#${convId}`, SK: "META" });
 

@@ -1,21 +1,28 @@
 /**
- * Email + password (Cognito SRP) and the code flows. Accounts are made on
- * niltv.com, never here: the portal signs in with the same account.
+ * Email + password (Cognito SRP), account creation and the code flows. The
+ * portal and niltv.com share one account: one made here works on niltv.com,
+ * and a password changed on either changes it for both.
  */
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { NotConfirmedError, confirmPassword, confirmSignUp, forgotPassword, resendCode, signIn } from "../auth";
-import { inviteFromUrl, siteSignupUrl } from "../lib/signup";
+import { NotConfirmedError, confirmPassword, confirmSignUp, forgotPassword, resendCode, signIn, signUp } from "../auth";
+import { inviteFromUrl, latestBirthdate, returnFromSite } from "../lib/signup";
 import { LegalLinks } from "../ui/bits";
 import { Mark } from "../ui/Brand";
 import { PasswordField } from "../ui/PasswordField";
 
-type Mode = "signin" | "forgot" | "reset" | "confirm";
+type Mode = "signin" | "signup" | "forgot" | "reset" | "confirm";
+
+/** The pool's pre-sign-up check refuses anyone younger (backend handlers/cognito/pre-signup.ts). */
+const MIN_AGE = 13;
 
 /** `notice` explains why sign-in is showing, such as a session that ended. */
 export function SignIn({ onSignedIn, notice: initialNotice }: { onSignedIn: (email: string) => void; notice?: string }) {
   const [invite] = useState(() => inviteFromUrl(window.location.pathname, window.location.search));
-  const [mode, setMode] = useState<Mode>("signin");
-  const [email, setEmail] = useState(invite.email);
+  const [fromSite] = useState(() => returnFromSite(window.location.search));
+  const [mode, setMode] = useState<Mode>(invite.create ? "signup" : "signin");
+  const [email, setEmail] = useState(invite.email || fromSite.email);
+  const [name, setName] = useState("");
+  const [birthdate, setBirthdate] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -23,12 +30,13 @@ export function SignIn({ onSignedIn, notice: initialNotice }: { onSignedIn: (ema
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(
     initialNotice ??
-      (invite.create ? "Accounts are made on niltv.com. Create yours there with this email, then sign in here." : null),
+      (fromSite.back ? "Your niltv.com account is ready. Sign in with the same email and password to open the portal." : null),
   );
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   const titles: Record<Mode, string> = {
     signin: "Sign in",
+    signup: "Create your account",
     forgot: "Reset your password",
     reset: "Set a new password",
     confirm: "Check your email",
@@ -40,7 +48,7 @@ export function SignIn({ onSignedIn, notice: initialNotice }: { onSignedIn: (ema
 
   /** Signed in: drop an old invite path so a sign-out does not show its notice again. */
   const finish = (signedIn: string) => {
-    if (invite.create) window.history.replaceState(null, "", "/");
+    if (invite.create || fromSite.back) window.history.replaceState(null, "", "/");
     onSignedIn(signedIn);
   };
 
@@ -73,6 +81,15 @@ export function SignIn({ onSignedIn, notice: initialNotice }: { onSignedIn: (ema
         if (!(err instanceof NotConfirmedError)) throw err;
         switchTo("confirm", "This account is not confirmed yet. Enter the code from your email, or send a new one.");
       }
+    });
+  };
+
+  const submitSignUp = (e: FormEvent) => {
+    e.preventDefault();
+    if (!name.trim() || !birthdate) return setError("Name and birthdate are required.");
+    void run(async () => {
+      await signUp({ email, password, name, birthdate });
+      switchTo("confirm", `We sent a confirmation code to ${email.trim()}.`);
     });
   };
 
@@ -163,9 +180,70 @@ export function SignIn({ onSignedIn, notice: initialNotice }: { onSignedIn: (ema
               <button type="button" className="linkbtn" onClick={() => switchTo("forgot")}>
                 Forgot password?
               </button>
-              <a className="linkbtn" href={siteSignupUrl(email.trim() || undefined)}>
-                No account yet? Create one on niltv.com
-              </a>
+              <button type="button" className="linkbtn" onClick={() => switchTo("signup")}>
+                No account yet? Create one
+              </button>
+            </div>
+          </form>
+        ) : null}
+
+        {mode === "signup" ? (
+          <form className="panel" onSubmit={submitSignUp}>
+            <p className="note">This makes your niltv.com account. The same account signs you in here and on niltv.com.</p>
+            <div className="field">
+              <label htmlFor="su-name">Name</label>
+              <input
+                id="su-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                autoComplete="name"
+                maxLength={80}
+                required
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="su-email">Email</label>
+              <input
+                id="su-email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                autoComplete="username"
+                required
+              />
+            </div>
+            <PasswordField
+              id="su-password"
+              label="Password"
+              value={password}
+              onChange={setPassword}
+              autoComplete="new-password"
+              required
+              strength
+            />
+            <div className="field">
+              <label htmlFor="su-dob">Birthdate</label>
+              <input
+                id="su-dob"
+                type="date"
+                value={birthdate}
+                max={latestBirthdate(MIN_AGE)}
+                onChange={(e) => setBirthdate(e.target.value)}
+                autoComplete="bday"
+                required
+              />
+            </div>
+            <button className="btn" type="submit" disabled={busy || !email.trim() || !password}>
+              {busy ? "Creating…" : "Create account"}
+            </button>
+            <p className="hint">
+              By creating an account you agree to the <a href="https://niltv.com/legal/terms/">Terms of Use</a> and{" "}
+              <a href="https://niltv.com/legal/privacy/">Privacy Policy</a>.
+            </p>
+            <div className="row">
+              <button type="button" className="linkbtn" onClick={() => switchTo("signin")}>
+                Have an account? Sign in
+              </button>
             </div>
           </form>
         ) : null}

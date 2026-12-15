@@ -1,21 +1,31 @@
 /**
- * The portal has no sign-up of its own. Portal and niltv.com share one
- * account, and athletes make it on niltv.com with the email on their
- * application; the portal only signs people in.
+ * Portal and niltv.com share one account. It can be made on either: the
+ * portal's Create account form sends the same sign-up as niltv.com. Invite
+ * emails send people to niltv.com, which sends them back here once the
+ * account exists (?from=niltv&email=...).
  */
 
 export const CREATE_ACCOUNT_PATH = "/create-account";
 
-/** niltv.com opens its sign-up box for this link, with the address filled in when given. */
-export const siteSignupUrl = (email?: string): string =>
-  `https://niltv.com/?account=create${email ? `&email=${encodeURIComponent(email)}` : ""}`;
-
 /**
  * An old invite link (/create-account?email=...) still lands somewhere useful:
- * sign-in, with the address filled in and a pointer to niltv.com.
+ * the Create account form, with the address filled in.
  */
 export function inviteFromUrl(pathname: string, search: string): { create: boolean; email: string } {
   const create = pathname.replace(/\/+$/, "") === CREATE_ACCOUNT_PATH;
   const email = create ? (new URLSearchParams(search).get("email") ?? "").trim() : "";
   return { create, email };
+}
+
+/** Back from niltv.com sign-up: sign-in opens with the address filled in. */
+export function returnFromSite(search: string): { back: boolean; email: string } {
+  const params = new URLSearchParams(search);
+  const back = params.get("from") === "niltv";
+  return { back, email: back ? (params.get("email") ?? "").trim().slice(0, 254) : "" };
+}
+
+/** Today minus `years`, as YYYY-MM-DD: the latest birthdate the form accepts. */
+export function latestBirthdate(years: number, now: Date = new Date()): string {
+  const d = new Date(Date.UTC(now.getFullYear() - years, now.getMonth(), now.getDate()));
+  return d.toISOString().slice(0, 10);
 }

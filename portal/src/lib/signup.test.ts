@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inviteFromUrl, siteSignupUrl } from "./signup";
+import { inviteFromUrl, latestBirthdate, returnFromSite } from "./signup";
 
 describe("inviteFromUrl", () => {
   it("reads the address from an old invite link", () => {
@@ -19,12 +19,18 @@ describe("inviteFromUrl", () => {
   });
 });
 
-describe("siteSignupUrl", () => {
-  it("points at the niltv.com sign-up box", () => {
-    expect(siteSignupUrl()).toBe("https://niltv.com/?account=create");
+describe("returnFromSite", () => {
+  it("reads the address niltv.com sends back after sign-up", () => {
+    expect(returnFromSite("?from=niltv&email=casey%40example.com")).toEqual({ back: true, email: "casey@example.com" });
   });
 
-  it("carries the address, encoded", () => {
-    expect(siteSignupUrl("jordan+nil@example.edu")).toBe("https://niltv.com/?account=create&email=jordan%2Bnil%40example.edu");
+  it("ignores an address without the marker", () => {
+    expect(returnFromSite("?email=casey@example.com")).toEqual({ back: false, email: "" });
+  });
+});
+
+describe("latestBirthdate", () => {
+  it("is today, that many years back", () => {
+    expect(latestBirthdate(13, new Date(2026, 11, 15, 9))).toBe("2013-12-15");
   });
 });

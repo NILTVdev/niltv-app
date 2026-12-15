@@ -21,6 +21,8 @@ const m = vi.hoisted(() => ({
   resolveAudience: vi.fn(),
   getPending: vi.fn(),
   markInviteSent: vi.fn(),
+  getInvite: vi.fn(),
+  markInviteMailed: vi.fn(),
   claimSend: vi.fn(),
   markSent: vi.fn(),
   releaseSend: vi.fn(),
@@ -53,6 +55,7 @@ vi.mock("../../lib/portal/emails", async (importOriginal) => ({
 }));
 vi.mock("../../lib/portal/audience", () => ({ resolveAudience: m.resolveAudience }));
 vi.mock("../../lib/portal/pending", () => ({ getPending: m.getPending, markInviteSent: m.markInviteSent }));
+vi.mock("../../lib/portal/invites", () => ({ getInvite: m.getInvite, markInviteMailed: m.markInviteMailed }));
 vi.mock("../../lib/portal/sent", () => ({ claimSend: m.claimSend, markSent: m.markSent, releaseSend: m.releaseSend }));
 
 import { handleNotice, handler } from "./notify";
@@ -297,7 +300,7 @@ describe("account invites", () => {
     const [to, email] = m.sendEmail.mock.calls[0]!;
     expect(to).toBe("jordan+nil@example.edu");
     expect(email.paragraphs.join(" ")).toContain("jordan+nil@example.edu");
-    expect(email.button.path).toBe("https://niltv.com/?account=create&email=jordan%2Bnil%40example.edu");
+    expect(email.button.path).toBe("https://niltv.com/?account=create&email=jordan%2Bnil%40example.edu&next=portal");
     expect(m.markInviteSent).toHaveBeenCalledWith(7, NOW);
   });
 
@@ -406,5 +409,31 @@ describe("one email per notice and address", () => {
     m.deskRecipients.mockResolvedValue(["smoke@niltv.invalid"]);
     await handler(sqs(requestNotice), {} as never, () => undefined);
     expect(m.claimSend).not.toHaveBeenCalled();
+  });
+});
+
+describe("member invites", () => {
+  const invite = { email: "new@example.com", role: "staff", desks: [], invitedBySub: "u-admin", invitedByName: "Sam T.", invitedAt: NOW.toISOString() };
+
+  it("emails a niltv.com sign-up link that comes back to the portal", async () => {
+    m.getInvite.mockResolvedValue(invite);
+    await handleNotice({ type: "member.invite", email: "new@example.com" }, NOW);
+    const [to, email] = m.sendEmail.mock.calls[0]!;
+    expect(to).toBe("new@example.com");
+    expect(email.lead).toBe("Sam T. added you to the NIL TV Portal.");
+    expect(email.button.path).toBe("https://niltv.com/?account=create&email=new%40example.com&next=portal");
+    expect(m.markInviteMailed).toHaveBeenCalledWith("new@example.com", NOW);
+  });
+
+  it("sends nothing for a cancelled invite", async () => {
+    m.getInvite.mockResolvedValue(undefined);
+    await handleNotice({ type: "member.invite", email: "new@example.com" }, NOW);
+    expect(m.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("throws on a failed send so the queue retries it", async () => {
+    m.getInvite.mockResolvedValue(invite);
+    m.sendEmail.mockResolvedValue(false);
+    await expect(handleNotice({ type: "member.invite", email: "new@example.com" }, NOW)).rejects.toThrow();
   });
 });

@@ -23,6 +23,7 @@ import {
   CognitoIdToken,
   CognitoRefreshToken,
   CognitoUser,
+  CognitoUserAttribute,
   CognitoUserPool,
   type CognitoUserSession,
 } from "amazon-cognito-identity-js";
@@ -197,6 +198,22 @@ export async function signIn(email: string, password: string): Promise<string> {
   }
   return authenticate(typed, password).catch((err: unknown) => {
     throw friendly(err);
+  });
+}
+
+/**
+ * Make a niltv.com account from the portal: the same pool, username and
+ * attributes as the niltv.com sign-up (name, birthdate YYYY-MM-DD), so the
+ * same profile row is written when it is confirmed. Cognito then emails a code.
+ */
+export function signUp(input: { email: string; password: string; name: string; birthdate: string }): Promise<void> {
+  const email = input.email.trim().toLowerCase();
+  const attributes = [
+    new CognitoUserAttribute({ Name: "name", Value: input.name.trim() }),
+    new CognitoUserAttribute({ Name: "birthdate", Value: input.birthdate }),
+  ];
+  return new Promise((resolve, reject) => {
+    getPool().signUp(email, input.password, attributes, [], (err) => (err ? reject(friendly(err)) : resolve()));
   });
 }
 

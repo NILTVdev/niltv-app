@@ -17,8 +17,8 @@ export function NoAccess({ email, onSignOut }: { email: string; onSignOut: () =>
             You are signed in as <b>{email}</b>, but this account does not have portal access yet.
           </p>
           <p>
-            If you are an accepted athlete, this must be the email from your application. We check for new accounts every
-            30 minutes, and the team turns access on.
+            If someone on the team invited you, sign in with the email address the invite went to. If you are an accepted
+            athlete, use the email from your application; the team turns access on.
           </p>
           <div className="row">
             <button type="button" className="btn ghost" onClick={onSignOut}>

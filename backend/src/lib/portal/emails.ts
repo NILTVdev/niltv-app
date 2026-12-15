@@ -28,8 +28,8 @@ export const portalUrl = (path = "/"): string => `${(process.env.PORTAL_URL ?? "
  * account, and the portal has no sign-up of its own, so every "make an
  * account" link goes to niltv.com, which opens its sign-up box for this link.
  */
-export const siteSignupUrl = (email?: string): string =>
-  `https://niltv.com/?account=create${email ? `&email=${encodeURIComponent(email)}` : ""}`;
+export const siteSignupUrl = (email?: string, opts: { thenPortal?: boolean } = {}): string =>
+  `https://niltv.com/?account=create${email ? `&email=${encodeURIComponent(email)}` : ""}${opts.thenPortal ? "&next=portal" : ""}`;
 
 /** A button path inside the portal, or a full https link elsewhere (niltv.com sign-up). */
 const buttonHref = (path: string): string => (path.startsWith("https://") ? path : portalUrl(path));
