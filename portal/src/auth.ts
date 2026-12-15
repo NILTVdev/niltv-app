@@ -226,16 +226,25 @@ export function signUp(input: { email: string; password: string; name: string; b
 }
 
 /** Confirm an account made on niltv.com but never confirmed, with the code Cognito emailed. */
-export function confirmSignUp(email: string, code: string): Promise<void> {
+/**
+ * `metadata` carries the sign-up opt-ins to the post-confirmation trigger,
+ * which stores them on the account (backend lib/consents.ts).
+ */
+export function confirmSignUp(email: string, code: string, metadata?: Record<string, string>): Promise<void> {
   return firstForm(
     email,
     (form) =>
       new Promise((resolve, reject) => {
-        userFor(form).confirmRegistration(code.trim(), false, (err) => {
-          // A repeat after a lost response: the first try already worked.
-          if (!err || /Current status is CONFIRMED/.test(String((err as Error).message))) resolve();
-          else reject(err);
-        });
+        userFor(form).confirmRegistration(
+          code.trim(),
+          false,
+          (err) => {
+            // A repeat after a lost response: the first try already worked.
+            if (!err || /Current status is CONFIRMED/.test(String((err as Error).message))) resolve();
+            else reject(err);
+          },
+          metadata,
+        );
       }),
   );
 }

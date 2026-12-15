@@ -8,7 +8,8 @@
  */
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { AccountExistsError, NotConfirmedError, confirmPassword, confirmSignUp, forgotPassword, resendCode, signIn, signUp } from "../auth";
-import { inviteFromUrl, latestBirthdate } from "../lib/signup";
+import { SIGNUP_CONSENT_VERSION } from "@niltv/types";
+import { CONSENT_TEXT, type ConsentChoices, NO_CONSENTS, consentMetadata, inviteFromUrl, latestBirthdate, phoneLooksValid } from "../lib/signup";
 import { LegalLinks } from "../ui/bits";
 import { Mark } from "../ui/Brand";
 import { PasswordField } from "../ui/PasswordField";
@@ -25,6 +26,9 @@ export function SignIn({ onSignedIn, notice: initialNotice }: { onSignedIn: (ema
   const [email, setEmail] = useState(invite.email);
   const [name, setName] = useState("");
   const [birthdate, setBirthdate] = useState("");
+  const [choices, setChoices] = useState<ConsentChoices>(NO_CONSENTS);
+  /** The opt-ins of a sign-up made in this tab, sent with its confirm call. */
+  const [signedUp, setSignedUp] = useState<ConsentChoices | null>(null);
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -86,6 +90,7 @@ export function SignIn({ onSignedIn, notice: initialNotice }: { onSignedIn: (ema
   const submitSignUp = (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !birthdate) return setError("Name and birthdate are required.");
+    if (choices.sms && !phoneLooksValid(choices.phone)) return setError("Enter a mobile number for texts, or untick that box.");
     void run(async () => {
       setEmail(invite.email);
       try {
@@ -95,6 +100,7 @@ export function SignIn({ onSignedIn, notice: initialNotice }: { onSignedIn: (ema
         setPassword("");
         return switchTo("signin", `${invite.email} already has a niltv.com account. Sign in with it to open the portal.`);
       }
+      setSignedUp(choices);
       switchTo("confirm", `We sent a confirmation code to ${invite.email}.`);
     });
   };
@@ -102,7 +108,7 @@ export function SignIn({ onSignedIn, notice: initialNotice }: { onSignedIn: (ema
   const submitConfirm = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
-      await confirmSignUp(email, code);
+      await confirmSignUp(email, code, signedUp ? consentMetadata(signedUp, SIGNUP_CONSENT_VERSION) : undefined);
       setCode("");
       try {
         finish(await signIn(email, password));
@@ -230,6 +236,36 @@ export function SignIn({ onSignedIn, notice: initialNotice }: { onSignedIn: (ema
                 required
               />
             </div>
+            <fieldset className="consents">
+              <legend className="sr-only">Email, text and partner offers</legend>
+              <label className="check">
+                <input type="checkbox" checked={choices.email} onChange={(e) => setChoices({ ...choices, email: e.target.checked })} />
+                <span>{CONSENT_TEXT.email}</span>
+              </label>
+              <label className="check">
+                <input type="checkbox" checked={choices.sms} onChange={(e) => setChoices({ ...choices, sms: e.target.checked })} />
+                <span>{CONSENT_TEXT.sms}</span>
+              </label>
+              {choices.sms ? (
+                <div className="field">
+                  <label htmlFor="su-phone">Mobile number</label>
+                  <input
+                    id="su-phone"
+                    type="tel"
+                    value={choices.phone}
+                    onChange={(e) => setChoices({ ...choices, phone: e.target.value })}
+                    autoComplete="tel"
+                    maxLength={20}
+                    required
+                  />
+                </div>
+              ) : null}
+              <label className="check">
+                <input type="checkbox" checked={choices.partner} onChange={(e) => setChoices({ ...choices, partner: e.target.checked })} />
+                <span>{CONSENT_TEXT.partner}</span>
+              </label>
+              <p className="hint">{CONSENT_TEXT.note}</p>
+            </fieldset>
             <button className="btn" type="submit" disabled={busy || !invite.email || !password}>
               {busy ? "Creating…" : "Create account"}
             </button>

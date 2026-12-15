@@ -25,6 +25,14 @@ pre-sign-up trigger refuses anyone under 13). Sign-in has no create link, and
 no screen tells people how to get access. A sign-in alone gets nothing: the portal needs an active `USER#{sub} / PORTAL` row. Roles are
 `athlete`, `guest`, `staff` and `admin`.
 
+Both sign-up forms (portal and niltv.com) show the same three opt-ins: emails,
+texts (with a mobile number) and brand-partner offers. Each is separate,
+unticked and optional. They travel as Cognito ClientMetadata on the confirm
+call, and the post-confirmation trigger stores them on `USER#{sub} / META` as
+`consents` (plus `phone` with texts; `backend/src/lib/consents.ts`). The
+wording lives in `portal/src/lib/signup.ts` and in niltv-web `assets/js/app.js`;
+change both together and bump `SIGNUP_CONSENT_VERSION`.
+
 - **Invites.** Staff add people by email on Team (staff, admin) or Guests.
   With a confirmed account they are added at once. Without one,
   `POST /v1/members` answers 202 and saves an invite

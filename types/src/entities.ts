@@ -25,6 +25,24 @@ import {
   TranscodeStatus,
 } from "./primitives";
 
+/**
+ * The opt-ins on the niltv.com and portal sign-up forms. Each is its own
+ * checkbox, unchecked by default and never required. `sms` is true only with
+ * a phone number on the account. `version` names the wording that was shown.
+ */
+export const SignupConsents = z.object({
+  email: z.boolean(),
+  sms: z.boolean(),
+  partner: z.boolean(),
+  source: z.enum(["web", "portal", "app"]),
+  version: z.string().min(1).max(20),
+  at: IsoDate,
+});
+export type SignupConsents = z.infer<typeof SignupConsents>;
+
+/** The wording version both sign-up forms show today. Change it whenever the words change. */
+export const SIGNUP_CONSENT_VERSION = "2026-12-15";
+
 /** Account record (design §5: USER#id / META). DOB never leaves the backend. */
 export const User = z.object({
   id: Id,
@@ -36,6 +54,8 @@ export const User = z.object({
   is18plus: z.boolean(),
   pushEnabled: z.boolean().default(false),
   createdAt: IsoDate,
+  /** Marketing choices made at sign-up. Absent: none given (older accounts, or confirmed elsewhere). */
+  consents: SignupConsents.optional(),
 });
 export type User = z.infer<typeof User>;
 
