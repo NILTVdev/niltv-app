@@ -23,6 +23,7 @@ import {
   IsoDate,
   NewsletterSource,
   NotifTargetType,
+  Orientation,
   PartnerStatus,
   ProfileStatus,
   Role,
@@ -31,6 +32,7 @@ import {
   TranscodeStatus,
   VoteErrorCode,
   VoteSource,
+  YouTubeId,
 } from "./primitives";
 
 /* ── Cards (what lists/rails carry — deliberately smaller than entities) ───────── */
@@ -46,6 +48,12 @@ export const ContentCard = z.object({
   thumbUrl: z.string().optional(),
   duration: z.number().nonnegative().optional(),
   publishedAt: IsoDate.optional(),
+  /** Set when the clip is also on the NIL TV YouTube channel. */
+  youtubeId: YouTubeId.optional(),
+  /** Shape of the YouTube version, when there is one. */
+  youtubeOrientation: Orientation.optional(),
+  /** Shape of the clip's own file: vertical (9:16) or horizontal (16:9). */
+  orientation: Orientation.optional(),
 });
 export type ContentCard = z.infer<typeof ContentCard>;
 
@@ -183,6 +191,12 @@ export const ContentDetailResponse = z.object({
   likes: z.number().int().nonnegative(),
   creator: AthleteChip,
   related: z.array(ContentCard),
+  /** Set when the clip is also on the NIL TV YouTube channel: the web plays it there. */
+  youtubeId: YouTubeId.optional(),
+  /** Shape of the YouTube version (a Short is vertical, a full episode horizontal). */
+  youtubeOrientation: Orientation.optional(),
+  /** Shape of the clip's own file: vertical (9:16) or horizontal (16:9). */
+  orientation: Orientation.optional(),
 });
 export type ContentDetailResponse = z.infer<typeof ContentDetailResponse>;
 
@@ -384,6 +398,12 @@ export const AdminContentUpsertRequest = z.object({
   episode: z.number().int().positive().nullable().optional(),
   /** field names to hand back to the enrichment pass (clear the override) */
   clearOverrides: z.array(z.string()).optional(),
+  /* ── YouTube copy (update only). A YouTubeId links the clip as staff's
+   *    choice; null unlinks it and remembers the id as rejected. ────────── */
+  youtubeId: YouTubeId.nullable().optional(),
+  youtubeOrientation: Orientation.optional(),
+  /** "this YouTube video is not this clip": never linked or suggested again */
+  rejectYoutubeId: YouTubeId.optional(),
 });
 export type AdminContentUpsertRequest = z.infer<typeof AdminContentUpsertRequest>;
 

@@ -20,6 +20,11 @@
  * `overrides`, so the enrichment pass never recomputes it; `clearOverrides`
  * hands fields back to the pass. Any change bumps syndicationUpdatedAt and
  * re-stamps the QC verdict and the syndication index.
+ *
+ * YouTube copy (update only): `youtubeId` links the clip as staff's choice
+ * (the hourly pass never moves it), `null` unlinks it, `rejectYoutubeId`
+ * answers a "youtube match unsure" suggestion with "not this clip". Unlinked
+ * and rejected ids are remembered so the pass never suggests them again.
  */
 import { GetCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { AdminContentUpsertRequest, Content, ContentRights } from "@niltv/types";
@@ -28,6 +33,7 @@ import { contentKey, getDocClient } from "../../lib/db";
 import { forbidden, json, notFound } from "../../lib/http";
 import type { Item } from "../../lib/shape";
 import { stampQcAndIndex } from "../../lib/syndication-index";
+import { staffYoutubeChanges } from "../../lib/youtube";
 import { requireStaff } from "./authz";
 import { badRequest, conflict, isConditionalCheckFailed, newContentId, parseJsonBody } from "./util";
 
@@ -90,6 +96,24 @@ export const handler: APIGatewayProxyHandlerV2WithJWTAuthorizer = async (event) 
     }
     if (request.contentType) sets["contentTypeConfidence"] = 1;
 
+    // YouTube copy: staff link, unlink or reject (lib/youtube). Any change
+    // re-stamps QC so "youtube match unsure" leaves the queue.
+    let youtubeChanged = false;
+    if (request.youtubeId !== undefined || request.youtubeOrientation !== undefined || request.rejectYoutubeId !== undefined) {
+      const yt = staffYoutubeChanges(
+        current,
+        {
+          ...(request.youtubeId !== undefined ? { youtubeId: request.youtubeId } : {}),
+          ...(request.youtubeOrientation ? { youtubeOrientation: request.youtubeOrientation } : {}),
+          ...(request.rejectYoutubeId ? { rejectYoutubeId: request.rejectYoutubeId } : {}),
+        },
+        now,
+      );
+      Object.assign(sets, yt.sets);
+      for (const field of yt.removes) if (field in current && !removes.includes(field)) removes.push(field);
+      youtubeChanged = Object.keys(yt.sets).length > 0 || yt.removes.some((f) => f in current);
+    }
+
     // Overrides: fields whose value actually changes, minus those handed back.
     const overrides = new Set(Array.isArray(current["overrides"]) ? (current["overrides"] as string[]) : []);
     for (const field of OVERRIDABLE) {
@@ -140,7 +164,7 @@ export const handler: APIGatewayProxyHandlerV2WithJWTAuthorizer = async (event) 
       throw err;
     }
     let row = (updated.Attributes ?? {}) as Item;
-    if (changed) row = await stampQcAndIndex(row);
+    if (changed || youtubeChanged) row = await stampQcAndIndex(row);
     return json(200, Content.parse(row));
   }
 

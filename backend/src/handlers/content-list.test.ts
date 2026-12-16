@@ -156,6 +156,7 @@ describe("GET /v1/content handler", () => {
         creatorIsAmbassador: true,
         duration: 120,
         publishedAt: "2026-07-13T12:00:00Z",
+        orientation: "vertical",
       },
     ]);
   });

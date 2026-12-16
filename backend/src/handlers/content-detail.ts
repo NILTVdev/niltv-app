@@ -23,6 +23,7 @@ import { forbidden, json, notFound } from "../lib/http";
 import { requireOriginVerify } from "../lib/origin";
 import {
   type Item,
+  resolveOrientation,
   resolvePlaybackUrl,
   resolveThumbUrl,
   toAthleteChip,
@@ -115,6 +116,9 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
     related: relatedRows
       .map((item) => toContentCard({ ...item, thumbUrl: resolveThumbUrl(item) }, channelsById, profilesById))
       .filter((card): card is ContentCard => card !== undefined),
+    youtubeId: row["youtubeId"],
+    youtubeOrientation: row["youtubeOrientation"],
+    orientation: resolveOrientation(row),
   });
   return json(200, body, "public, max-age=60");
 };

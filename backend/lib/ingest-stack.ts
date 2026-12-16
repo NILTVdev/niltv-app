@@ -114,6 +114,14 @@ export class IngestStack extends Stack {
     const aiTagSince = this.node.tryGetContext(`niltv:aiTagSince:${stage}`) as string | undefined;
     if (aiTagSince) ingestFn.addEnvironment("AI_TAG_SINCE", aiTagSince);
 
+    // YouTube copies (src/lib/youtube.ts): a YouTube Data API key (public
+    // data, no OAuth) as an SSM SecureString created out-of-band. Until it
+    // exists the run logs one line and skips the pass; storing it turns the
+    // pass on without a deploy. Context `niltv:youtubeKeyParam:{stage}`.
+    const youtubeKeyParamName =
+      (this.node.tryGetContext(`niltv:youtubeKeyParam:${stage}`) as string | undefined) ?? `/niltv/${stage}/youtube-api-key`;
+    ingestFn.addEnvironment("YOUTUBE_API_KEY_PARAM", youtubeKeyParamName);
+
     // Same pattern as the api stack: the CloudFront domain comes from cdk.json
     // context so the handler can compose public download URLs for the
     // content-library CSV.
@@ -169,6 +177,7 @@ export class IngestStack extends Stack {
             ? [this.formatArn({ service: "ssm", resource: "parameter", resourceName: librarySyncKeyParamName.replace(/^\//, "") })]
             : []),
           this.formatArn({ service: "ssm", resource: "parameter", resourceName: anthropicKeyParamName.replace(/^\//, "") }),
+          this.formatArn({ service: "ssm", resource: "parameter", resourceName: youtubeKeyParamName.replace(/^\//, "") }),
         ],
       }),
     );

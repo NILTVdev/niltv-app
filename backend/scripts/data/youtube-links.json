@@ -1,0 +1,881 @@
+{
+ "_note": "NIL TV clips that are also on the @niltv YouTube channel (matched by title 2026-12-14, 173 pairs), plus long-form episodes that exist only on YouTube. Applied by scripts/link-youtube.ts.",
+ "links": [
+  {
+   "contentId": "hz-big-noon-kickoff",
+   "youtubeId": "oWQVr8B__7I",
+   "youtubeOrientation": "horizontal"
+  },
+  {
+   "contentId": "hz-uca-nationals",
+   "youtubeId": "SHeX5N_zLro",
+   "youtubeOrientation": "horizontal"
+  },
+  {
+   "contentId": "ig-17858278458679978",
+   "youtubeId": "cqv1kfWZzSA",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17863686453637328",
+   "youtubeId": "ylljVYMYKp0",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17866756524474176",
+   "youtubeId": "tueLEm51eGo",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17879163804523144",
+   "youtubeId": "fuIZiFu24nU",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17879255838614337",
+   "youtubeId": "V6TRRuJZCBM",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17881762032690952",
+   "youtubeId": "zRRKj_qi7Dg",
+   "youtubeOrientation": "horizontal"
+  },
+  {
+   "contentId": "ig-17885005557669640",
+   "youtubeId": "78ylqDNxF6k",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17886949773395757",
+   "youtubeId": "AmGzfyBFvIY",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17895050985424670",
+   "youtubeId": "0t_VV15IEXI",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17896967286535625",
+   "youtubeId": "UUf0Vwv8dH8",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17897387250181235",
+   "youtubeId": "2A-0WPehejE",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17902205292528326",
+   "youtubeId": "u_CCdUejmBU",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17902782330462507",
+   "youtubeId": "JmZhx3HsEUQ",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17906109246606452",
+   "youtubeId": "cUZ8ZxY5YjA",
+   "youtubeOrientation": "horizontal"
+  },
+  {
+   "contentId": "ig-17907798858123148",
+   "youtubeId": "sJU7SotRgws",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17907940149431231",
+   "youtubeId": "D1NBaTibdlY",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17908049181280440",
+   "youtubeId": "4lNgrTL69QE",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17909147277446918",
+   "youtubeId": "-GTedoBYJwI",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17911723587263230",
+   "youtubeId": "Ev7tOGiw1Iw",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17914633977430860",
+   "youtubeId": "a6xc2YLZHNQ",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17915293035233356",
+   "youtubeId": "v9tHBh0o0IU",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17922815760343575",
+   "youtubeId": "D5ClMJBTj6o",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17925353421145604",
+   "youtubeId": "ZZtOgFAY4GM",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17931236253181192",
+   "youtubeId": "cRyFLVFf2fo",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17936093598379435",
+   "youtubeId": "ATr9IrYjdH8",
+   "youtubeOrientation": "horizontal"
+  },
+  {
+   "contentId": "ig-17937374832368044",
+   "youtubeId": "Tr4WJFHFT1Y",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17947387578195904",
+   "youtubeId": "PQIX6Wz-7mY",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17948129441858800",
+   "youtubeId": "V70IkFH9xsU",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17948391528194189",
+   "youtubeId": "pboNefPrUog",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17950544214229583",
+   "youtubeId": "YByOHpZDZXQ",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17956018901981624",
+   "youtubeId": "CgJAZQBOXEI",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17960315856137760",
+   "youtubeId": "E7QSCpXCxbs",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17960395157963864",
+   "youtubeId": "XWkeRq36TTI",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17960991297183277",
+   "youtubeId": "zC7DUikROyg",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17961107955069130",
+   "youtubeId": "if99KYnkyUk",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17968425974935136",
+   "youtubeId": "fvzgirsOl78",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17968578101935272",
+   "youtubeId": "ai4vZ6vTDAk",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17974580748064915",
+   "youtubeId": "U0NIuFsPXIA",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17976044280116001",
+   "youtubeId": "0Z7J-1KdIAE",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17976987179948494",
+   "youtubeId": "RZLz-h0OA78",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17980061012883350",
+   "youtubeId": "HefzNlSsCB8",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17981044581114552",
+   "youtubeId": "Xp6AUzBB-9o",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17989334276824705",
+   "youtubeId": "bzY8EffOlnA",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17991401967037138",
+   "youtubeId": "60anvKAigiI",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17992218497811714",
+   "youtubeId": "Ej_bqhfB2bY",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-17992540262989866",
+   "youtubeId": "f3dC-Oo1LXM",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18001275272951747",
+   "youtubeId": "d5xlZrndadg",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18004077713755504",
+   "youtubeId": "mml3aPpr6UI",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18004445420977388",
+   "youtubeId": "YCbZq_iLotk",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18005583791944416",
+   "youtubeId": "lkHk-DphhE4",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18008623406916371",
+   "youtubeId": "O2RWsmWHvWM",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18009450335869521",
+   "youtubeId": "LqBVfioij80",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18010154306639333",
+   "youtubeId": "J57m_5ZUJBI",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18013895390866844",
+   "youtubeId": "8kXRl5k4hxU",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18015379163731306",
+   "youtubeId": "dBvK-yIMqkc",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18019916825730630",
+   "youtubeId": "_7c88Db3FpU",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18022587869832891",
+   "youtubeId": "l3hkUx0z_Qc",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18026976476840376",
+   "youtubeId": "6FmTWSFoYks",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18029222252719795",
+   "youtubeId": "gG2y_PtWcNE",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18029942009850394",
+   "youtubeId": "SBs2ZxBesIo",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18032459951649287",
+   "youtubeId": "3S5tr3Cup1s",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18041166578820041",
+   "youtubeId": "l9I7StKT12c",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18045307940794841",
+   "youtubeId": "X5V9nRWxvxU",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18058405259780658",
+   "youtubeId": "IJJQwAUJEns",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18066613151426803",
+   "youtubeId": "gVBJM25z5c4",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18066964685616920",
+   "youtubeId": "rIqIjOC4Ra4",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18067507583721547",
+   "youtubeId": "u3LJHWi0Uco",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18067808246192853",
+   "youtubeId": "6ne9IOxk2B0",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18073294409448351",
+   "youtubeId": "AyYVCQAvYTs",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18079410575265105",
+   "youtubeId": "Mh-jYzwUBiA",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18079834505271790",
+   "youtubeId": "Iy9qIvNfc28",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18080547344300580",
+   "youtubeId": "bs6XeJ0OcDg",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18084489512554108",
+   "youtubeId": "3MCWsQ4MsNo",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18085956953359667",
+   "youtubeId": "3Z5hDznNAhs",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18087696494330084",
+   "youtubeId": "rYNLyN0LHpg",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18087982559115449",
+   "youtubeId": "ZZLSZhdhkTo",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18090133556527183",
+   "youtubeId": "I9ab_20NXPg",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18090211613394406",
+   "youtubeId": "26GWmxSbXKk",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18092465114545510",
+   "youtubeId": "H-C8LMhyLyk",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18094113346917655",
+   "youtubeId": "0626bkh7h8s",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18095235917599401",
+   "youtubeId": "nCYqLue5yOE",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18095951240258048",
+   "youtubeId": "wxZyTcPR_TI",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18096026672365898",
+   "youtubeId": "Nioy_phUnWA",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18096379253347645",
+   "youtubeId": "ESU90gtI8i8",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18097067524824632",
+   "youtubeId": "Wmp1y3o1Cek",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18097238531414462",
+   "youtubeId": "PYSQOefLGGM",
+   "youtubeOrientation": "horizontal"
+  },
+  {
+   "contentId": "ig-18097989860343139",
+   "youtubeId": "1Psuwqd9Jsk",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18099124415577559",
+   "youtubeId": "vK6HYyQbRvg",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18100919255268679",
+   "youtubeId": "Q_0pc8qMefk",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18102134167760374",
+   "youtubeId": "Gg2C9-c7Bx0",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18103458889939692",
+   "youtubeId": "y0SNCh34qOQ",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18105642542517916",
+   "youtubeId": "iAel33yXzhY",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18105645176021602",
+   "youtubeId": "iZ2x3pi_-6c",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18106164733846866",
+   "youtubeId": "iWcSjtlZ7s0",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18106477720644121",
+   "youtubeId": "Nua1gT9NghA",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18106682875737198",
+   "youtubeId": "M3umhMmWuEA",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18106814999516260",
+   "youtubeId": "mhAjxzQNqzM",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18106955224869294",
+   "youtubeId": "t9WY8wz1Cpw",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18107758802025717",
+   "youtubeId": "q1JF3H5D7LI",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18108103333772249",
+   "youtubeId": "qkdeOiEGzkg",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18108576370921903",
+   "youtubeId": "hdXbwyEnYOg",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18109119643888008",
+   "youtubeId": "-XL77hZRVN8",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18110280751814341",
+   "youtubeId": "uWPV98QpkhI",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18110326108949596",
+   "youtubeId": "3jYVvHKk2mk",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18111531301852560",
+   "youtubeId": "kLf3KBh2P0o",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18113521829169561",
+   "youtubeId": "JBCti-wzsuI",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18113930236763790",
+   "youtubeId": "2xJ76tc5j9g",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18114673171680811",
+   "youtubeId": "XiYsphXR1pw",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18116585596638389",
+   "youtubeId": "jIdoFa3dgW0",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18116745598768277",
+   "youtubeId": "XuzY67cNmfE",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18117141370716094",
+   "youtubeId": "vuaG6KrQToo",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18117346156859553",
+   "youtubeId": "dvlsk6ZG3ms",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18117983930052481",
+   "youtubeId": "7M4VDeadZ2A",
+   "youtubeOrientation": "horizontal"
+  },
+  {
+   "contentId": "ig-18119287720816208",
+   "youtubeId": "5QDwFI3uBUM",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18120216923105434",
+   "youtubeId": "4vsJdqvjaBA",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18121260613806693",
+   "youtubeId": "T72nBP5dAF4",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18121552376069778",
+   "youtubeId": "JrUMZoI3x0M",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18121710517691758",
+   "youtubeId": "7oC3msW73bw",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18123520852684724",
+   "youtubeId": "HfiBeGfNRIM",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18123726289567721",
+   "youtubeId": "l7SdpMeHbW4",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18123800680698502",
+   "youtubeId": "CPnCneCMNq0",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18124650952783841",
+   "youtubeId": "y2-84nbC8oM",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18125800360715592",
+   "youtubeId": "GnMmaGh5_Es",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18127956115514057",
+   "youtubeId": "ZIDwF4Hacz8",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18128446858736934",
+   "youtubeId": "0qy7ImXSxWc",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18129210229639760",
+   "youtubeId": "CS9TUJ5x9dA",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18129644020643497",
+   "youtubeId": "oL-6yFkgQqo",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18130304830664937",
+   "youtubeId": "2YyQHHXV1Bc",
+   "youtubeOrientation": "horizontal"
+  },
+  {
+   "contentId": "ig-18133267705580744",
+   "youtubeId": "1mjeCvQmvtI",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18133352677598372",
+   "youtubeId": "N9cCiMmqekw",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18133976851609783",
+   "youtubeId": "GlpxyEKu2ME",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18134776984600008",
+   "youtubeId": "IUBjVq9GL3A",
+   "youtubeOrientation": "horizontal"
+  },
+  {
+   "contentId": "ig-18135626587710822",
+   "youtubeId": "uS3k-OlPPuo",
+   "youtubeOrientation": "horizontal"
+  },
+  {
+   "contentId": "ig-18136102027720507",
+   "youtubeId": "BzMrDA511x4",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18137217280448655",
+   "youtubeId": "k_BTdDBojeE",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18137686324568102",
+   "youtubeId": "1T-ZMmOpj4g",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18138746563511713",
+   "youtubeId": "3rz3-w878mo",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18139394128487699",
+   "youtubeId": "RpHqKZH7TeU",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18140004067645415",
+   "youtubeId": "_-ZqnXrxhY8",
+   "youtubeOrientation": "horizontal"
+  },
+  {
+   "contentId": "ig-18146716387496205",
+   "youtubeId": "XQHWoeitZMw",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18148933864451059",
+   "youtubeId": "hpqSoYBkfDk",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18152658184431323",
+   "youtubeId": "696PxpTY88w",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18155578840471068",
+   "youtubeId": "3lh2XHzyNdk",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18157671766409998",
+   "youtubeId": "8hJVaZ3hNQI",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18164497609452998",
+   "youtubeId": "SS9jKm_hBcE",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18167605348434912",
+   "youtubeId": "NKRnp5IvsDw",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18167945704446888",
+   "youtubeId": "ggWknMr_Llo",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18188352055387918",
+   "youtubeId": "pCgJQLxdjXU",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18189655390345476",
+   "youtubeId": "v_njC3FQlsA",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18198182203375881",
+   "youtubeId": "wuVjDmcGzoI",
+   "youtubeOrientation": "horizontal"
+  },
+  {
+   "contentId": "ig-18202606996317097",
+   "youtubeId": "V39XuRzk8qU",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18205975294355439",
+   "youtubeId": "G7i0Hr0SX6g",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18212304235365075",
+   "youtubeId": "uCV0pAFLOs0",
+   "youtubeOrientation": "horizontal"
+  },
+  {
+   "contentId": "ig-18217919269327952",
+   "youtubeId": "tzRkLAq581I",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18272609458288071",
+   "youtubeId": "aZnSyjPEM0o",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18299110498251739",
+   "youtubeId": "U1O9kjrkJbs",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18331279657258021",
+   "youtubeId": "bVKViwAtF0Q",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18348121477169463",
+   "youtubeId": "f7poBhzNfDE",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18371423269231239",
+   "youtubeId": "CUcrFhfg90o",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18397095415167244",
+   "youtubeId": "zPZGIFzUzHM",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18397503331152413",
+   "youtubeId": "0N5TMdFWHY8",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18401960380094490",
+   "youtubeId": "wFbwbO0ksoY",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18475827877128257",
+   "youtubeId": "Rppoc0M-RCs",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18486514501097365",
+   "youtubeId": "0k0FAZ7sh2I",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18504485662065965",
+   "youtubeId": "Gdn-6dYfN_0",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18590252548012563",
+   "youtubeId": "OAEzBuewTv0",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18599537119061583",
+   "youtubeId": "uifpClyc1pw",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18601698592059847",
+   "youtubeId": "CCkJv8EIcIQ",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18622087570032893",
+   "youtubeId": "5k8F0BhyRPY",
+   "youtubeOrientation": "vertical"
+  },
+  {
+   "contentId": "ig-18649161145029165",
+   "youtubeId": "NS2BXstgD8o",
+   "youtubeOrientation": "horizontal"
+  },
+  {
+   "contentId": "tbtv-DXSMDFrEwYE",
+   "youtubeId": "LhbXuYyhauk",
+   "youtubeOrientation": "vertical"
+  }
+ ],
+ "episodes": [
+  {
+   "youtubeId": "yOpBeq6rAPc",
+   "title": "How to Make a Protein BBQ Chicken Quesadilla",
+   "description": "Coming home from school and need a quick dinner that actually tastes good? 🌯🔥\n\nKirk Stensrud is back with another easy, protein-packed recipe, and this time we're making a BBQ Chicken Quesadilla!\n\nNo spending forever prepping chicken or waiting around for dinner. This recipe takes just 15 minutes, making it perfect for busy college athletes who want something delicious without spending too much time in the kitchen.\n\n🌯 PROTEIN BBQ CHICKEN QUESADILLA\n⏱️ Total Time: 15 minutes\n🍽️ Serving: 1 quesadilla\n\nINGREDIENTS:\n\n6 oz boneless, skinless chicken breast\n1 large high-protein tortilla (Mission Protein or similar)\n½ cup reduced-fat shredded cheddar or Mexican blend cheese\n2 tbsp BBQ sauce (Sweet Baby Ray's or G Hughes Sugar Free)\n¼ red onion, diced\nGarlic powder\nOnion powder\nSmoked paprika\nSalt and pepper\nOlive oil cooking spray\n\nHOW TO MAKE IT:\n\nDice the chicken breast into small, bite-sized pieces.\n\nSeason with garlic powder, onion powder, smoked paprika, salt, and pepper.\n\nCook in a skillet over medium-high heat for 6–8 minutes, until the chicken reaches an internal temperature of 165°F.\n\nReduce the heat and mix the chicken with BBQ sauce.\n\nPlace your protein tortilla in a clean skillet over medium-low heat.\n\nAdd half the cheese, BBQ chicken, diced red onion, and the remaining cheese to one side.\n\nFold the tortilla in half and cook for 2–3 minutes per side until golden brown and crispy.\n\nThat's it! A crispy, cheesy BBQ chicken quesadilla that's easy to make and perfect for dinner after a long day.\n\nWHAT'S COMING NEXT? 👀\n\nNext week, we're making Protein Mac N Cheese! Stay tuned for another easy recipe from NIL TV.\n\nSubscribe for more college athlete recipes, quick meal ideas, and simple ways to make fueling your day easier.\n\n#NILTV #ProteinBBQChicken #ProteinQuesadilla #collegeathletes  #athletenutrition  #highproteinmeals  #easydinnerideas  #mealprep  #chickenrecipes  #collegemeals  #quickdinner   #proteinrecipes",
+   "durationSec": 701,
+   "publishedAt": "2026-12-02T17:00:00.000Z",
+   "channelId": "ch-niltv",
+   "athleteId": "p-niltv"
+  }
+ ]
+}

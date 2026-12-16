@@ -11,6 +11,7 @@ import {
   IsoDate,
   MusicStatus,
   NewsletterSource,
+  Orientation,
   PartnerStatus,
   ProfileStatus,
   QcState,
@@ -23,6 +24,7 @@ import {
   TagSource,
   TimelessCategory,
   TranscodeStatus,
+  YouTubeId,
 } from "./primitives";
 
 /**
@@ -177,6 +179,31 @@ export type ContentQc = z.infer<typeof ContentQc>;
  * caption or a person. The staff library filters on it; a staff title clears it.
  */
 export const TITLE_NEEDS_WRITING = "title needs writing";
+
+/**
+ * The QC reason on a clip the hourly YouTube pass thinks is also on the NIL TV
+ * channel but could not link with confidence (`youtubeCandidate`). Staff
+ * confirm it (set youtubeId) or reject it (rejectYoutubeId) through
+ * POST /admin/content; either clears it.
+ */
+export const YOUTUBE_MATCH_UNSURE = "youtube match unsure";
+
+/** How a clip's YouTube link was made: the hourly pass, a person, or the one-off link script. */
+export const YouTubeLink = z.object({
+  by: z.enum(["auto", "staff", "script"]),
+  /** match confidence 0-1 when the pass made it */
+  score: z.number().min(0).max(1).optional(),
+  at: IsoDate,
+});
+export type YouTubeLink = z.infer<typeof YouTubeLink>;
+
+/** A possible YouTube copy the pass was not sure about; waits for staff. */
+export const YouTubeCandidate = z.object({
+  youtubeId: YouTubeId,
+  score: z.number().min(0).max(1),
+  at: IsoDate,
+});
+export type YouTubeCandidate = z.infer<typeof YouTubeCandidate>;
 
 /**
  * Off-platform rights record on a content row (partner content API). Every
@@ -411,6 +438,18 @@ export const Content = z.object({
   sourcePostId: z.string().optional(),
   /** Public permalink of the source post. */
   sourceUrl: z.string().optional(),
+  /** The same video on the NIL TV YouTube channel; the web plays it through YouTube's player when set. */
+  youtubeId: YouTubeId.optional(),
+  /** Shape of the YouTube version (a Short is vertical, a full episode horizontal); can differ from this row's own file. */
+  youtubeOrientation: Orientation.optional(),
+  /** Who or what made the youtubeId link. */
+  youtubeLink: YouTubeLink.optional(),
+  /** YouTube videos staff said are NOT this clip; the hourly pass never links or suggests them again. */
+  youtubeRejected: z.array(YouTubeId).optional(),
+  /** Unsure match waiting for staff (QC reason YOUTUBE_MATCH_UNSURE). */
+  youtubeCandidate: YouTubeCandidate.optional(),
+  /** Shape of this row's own file when known; read handlers fall back to resolveOrientation (lib/shape). */
+  orientation: Orientation.optional(),
 
   /* ── Partner content API (syndication) — all optional, all additive ──── */
   assetType: AssetType.optional(),

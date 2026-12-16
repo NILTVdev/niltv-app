@@ -46,6 +46,7 @@ import { defaultLibrarySyncDeps, runLibrarySync } from "../../lib/library-sync";
 import { allProfiles } from "../../lib/roster";
 import { diffFields, updateChanged } from "../../lib/row-update";
 import type { Item } from "../../lib/shape";
+import { runYoutubeSync } from "../../lib/youtube";
 import {
   averageMbps,
   buildOptimizeSettings,
@@ -963,7 +964,13 @@ export const handler: ScheduledHandler = async (_event, context) => {
       `${candidates.length} video candidates`,
   );
 
-  await dispatchSiteDeploy(ingested);
+  // YouTube copies (lib/youtube): link clips to their YouTube uploads so the
+  // site plays them through YouTube's player, and add uploads that have no
+  // site copy. Skips itself until the API key parameter exists; never throws.
+  const youtube = await runYoutubeSync({ table, apiKeyParam: process.env.YOUTUBE_API_KEY_PARAM });
+  const youtubeChanged = youtube ? youtube.created + youtube.linked + youtube.retired + youtube.unlinked : 0;
+
+  await dispatchSiteDeploy(ingested + youtubeChanged);
 
   // Full library snapshot with labels to the dashboard (lib/library-sync).
   // Flagged per stage (LIBRARY_SYNC_ENABLED); never throws, so a dashboard
