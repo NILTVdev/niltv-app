@@ -75,4 +75,10 @@ describe("buildApplicants", () => {
     expect(row?.international).toBe(true);
     expect(row?.appliedAt).toBeUndefined();
   });
+
+  it("shows when an invite was claimed and when it really went out", () => {
+    const pending = [{ applicationId: 7, email: "x@example.edu", name: "X", firstSeenAt: "2026-12-01T00:00:00.000Z", invitedAt: "2026-12-16T15:00:00.000Z", sentAt: "2026-12-16T15:00:05.000Z" }];
+    const [row] = buildApplicants([app({ status: "signed" })], new Set(), [], pending);
+    expect(row).toMatchObject({ stage: "signed", invitedAt: "2026-12-16T15:00:00.000Z", inviteSentAt: "2026-12-16T15:00:05.000Z" });
+  });
 });

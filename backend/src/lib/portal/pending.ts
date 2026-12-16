@@ -1,8 +1,10 @@
 /**
- * Accepted athletes with no confirmed niltv.com account yet. The roster sync
- * keeps this list (PORTAL#PENDING / APP#{applicationId}), so staff can see who
- * is missing and each person gets one invite to create an account. A row goes
- * away once the person is a portal member, or leaves the accepted list.
+ * Athletes with no confirmed niltv.com account yet (PORTAL#PENDING /
+ * APP#{applicationId}), so staff can see who is missing and each person gets
+ * an invite to create an account. The roster sync keeps a row for every
+ * accepted athlete; an admin adds one earlier with an early invite (`early`).
+ * A row goes away once the person is a portal member, or leaves the list:
+ * no longer accepted, or for an early row, no longer in onboarding.
  */
 import { DeleteCommand, GetCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { PendingAthlete } from "@niltv/types";
@@ -57,7 +59,8 @@ export async function getPending(applicationId: number): Promise<PendingAthlete 
  */
 export async function savePending(row: Omit<PendingAthlete, "invitedAt">): Promise<void> {
   const { firstSeenAt, ...fields } = row;
-  const optional = ["campus", "school", "sport"] as const;
+  // Absent means cleared: an accepted row drops `early`, a moved campus drops the old one.
+  const optional = ["campus", "school", "sport", "stage", "international", "early"] as const;
   const set = Object.entries(fields).filter(([, value]) => value !== undefined);
   const remove = optional.filter((key) => fields[key] === undefined);
   const names: Record<string, string> = Object.fromEntries(

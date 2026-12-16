@@ -1,10 +1,12 @@
 /** Home: what needs you now. Athletes and staff see different lists. */
 import { DESK_LABELS, EVENT_KIND_LABELS, type PortalEvent } from "@niltv/types";
+import { errorText } from "../api";
+import { onboardingReminder } from "../lib/applicants";
 import { lockedOption, openPolls, unansweredPolls, upcomingSet } from "../lib/events";
 import { firstName, plural } from "../lib/format";
 import { pathFor } from "../lib/router";
 import { formatMessageTime, formatRange } from "../lib/time";
-import { useEvents, useInbox, useMembers, usePostings, useRequests } from "../queries";
+import { useEvents, useInbox, useMembers, useOpenDesk, usePostings, useRequests } from "../queries";
 import { Empty, ErrorNote, Loading, PageHead } from "../ui/bits";
 import { Link } from "../ui/Link";
 import { useMe } from "../ui/me";
@@ -69,6 +71,9 @@ function AthleteHome() {
   const needRsvp = upcoming.filter((e) => !e.myRsvp);
   const open = (postings.data ?? []).filter((p) => p.status === "open");
   const next = upcoming.slice(0, 3);
+  // Invited before the agreement or Stripe was done: say what is left until it is.
+  const reminder = onboardingReminder(member.onboarding, member.stripe === "international");
+  const openDesk = useOpenDesk();
 
   const items = [
     ...polls.map((e) => (
@@ -93,6 +98,17 @@ function AthleteHome() {
   return (
     <>
       <PageHead title={`Hi, ${firstName(member.name)}`} sub="Here is what needs you today." />
+      {reminder ? (
+        <div className="callout" role="status">
+          <span>
+            <b>Finish your onboarding.</b> {reminder}
+            {openDesk.error ? <span className="err"> {errorText(openDesk.error)}</span> : null}
+          </span>
+          <button type="button" className="btn sm ghost" disabled={openDesk.isPending} onClick={() => openDesk.mutate({ desk: "support" })}>
+            Message {DESK_LABELS.support}
+          </button>
+        </div>
+      ) : null}
       <section className="stack" aria-labelledby="needs-you">
         <div className="bar">
           <h2 id="needs-you">Needs you</h2>

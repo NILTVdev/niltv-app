@@ -401,3 +401,59 @@ describe("the scheduled run", () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe("an early invite", () => {
+  const signed = new Map([[7, { stage: "signed" as const, international: false }]]);
+  const early = (over: Partial<PendingAthlete> = {}) => pendingRow({ stage: "agreement_sent", early: true, ...over });
+
+  it("keeps its pending row while onboarding goes on, and follows the stage", async () => {
+    m.listPending.mockResolvedValue([early()]);
+    await syncRoster([app({ id: 8, email: "other@example.edu" })], { now: NOW, inProgress: signed });
+    expect(m.deletePending).not.toHaveBeenCalledWith(7);
+    expect(m.savePending).toHaveBeenCalledWith(expect.objectContaining({ applicationId: 7, stage: "signed", early: true }));
+  });
+
+  it("drops a row that was not an early invite", async () => {
+    m.listPending.mockResolvedValue([pendingRow()]);
+    await syncRoster([app({ id: 8, email: "other@example.edu" })], { now: NOW, inProgress: signed });
+    expect(m.deletePending).toHaveBeenCalledWith(7);
+  });
+
+  it("becomes a usual row once accepted", async () => {
+    m.listPending.mockResolvedValue([early({ international: true })]);
+    await syncRoster([app()], { now: NOW });
+    const row = m.savePending.mock.calls[0]![0] as PendingAthlete;
+    expect(row).toMatchObject({ applicationId: 7 });
+    expect(row.stage).toBeUndefined();
+    expect(row.early).toBeUndefined();
+    expect(row.international).toBeUndefined();
+  });
+
+  it("keeps a joined member's stage and Stripe state current", async () => {
+    m.listMembers.mockResolvedValue([athlete({ onboarding: "agreement_sent", stripe: "none" })]);
+    const stripePending = new Map([[7, { stage: "stripe_pending" as const, international: false }]]);
+    const result = await syncRoster([app({ id: 8, email: "other@example.edu" })], { now: NOW, inProgress: stripePending });
+    expect(result.updated).toBe(1);
+    expect(m.putMember).toHaveBeenCalledWith(expect.objectContaining({ sub: "u-1", onboarding: "stripe_pending", stripe: "pending" }));
+  });
+
+  it("leaves a Stripe state staff set by hand", async () => {
+    m.listMembers.mockResolvedValue([athlete({ onboarding: "agreement_sent", stripe: "complete", edited: ["stripe"] })]);
+    await syncRoster([app({ id: 8, email: "other@example.edu" })], { now: NOW, inProgress: signed });
+    expect(m.putMember).toHaveBeenCalledWith(expect.objectContaining({ onboarding: "signed", stripe: "complete" }));
+  });
+
+  it("does not rewrite a member whose stage has not moved", async () => {
+    m.listMembers.mockResolvedValue([athlete({ onboarding: "signed", stripe: "none" })]);
+    await syncRoster([app({ id: 8, email: "other@example.edu" })], { now: NOW, inProgress: signed });
+    expect(m.putMember).not.toHaveBeenCalled();
+  });
+
+  it("clears the stage once the application is accepted", async () => {
+    m.listMembers.mockResolvedValue([athlete({ onboarding: "stripe_pending", stripe: "pending" })]);
+    await syncRoster([app()], { now: NOW });
+    const saved = m.putMember.mock.calls[0]![0] as PortalMember;
+    expect(saved.onboarding).toBeUndefined();
+    expect(saved.stripe).toBe("complete");
+  });
+});

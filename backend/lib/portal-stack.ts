@@ -103,6 +103,9 @@ export const SWALLOWED_TERMS = [
   // send-once ledger (lib/portal/sent.ts)
   "send record failed",
   "application failed",
+  // one applicant in an admin invite batch; an early member's stage update
+  "applicant invite failed",
+  "onboarding update failed",
   // a member or pending row that does not parse and is skipped
   "unreadable",
 ] as const;
@@ -433,6 +436,7 @@ export class PortalStack extends Stack {
       ["/v1/members", [M.GET, M.POST], membersFn],
       ["/v1/members/{sub}", [M.PATCH], membersFn],
       ["/v1/athletes/applicants", [M.GET], membersFn],
+      ["/v1/athletes/applicants/invite", [M.POST], membersFn],
       ["/v1/invites", [M.GET], membersFn],
       ["/v1/invites/{email}", [M.DELETE], membersFn],
       ["/v1/invites/{email}/resend", [M.POST], membersFn],
