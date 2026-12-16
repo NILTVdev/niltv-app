@@ -1,12 +1,14 @@
 /**
  * Cognito post-confirmation trigger (design §6.2): writes the USER#{sub}/META
- * profile row. Never throws — a failed profile write must not block the user's
- * confirmation (the row can be healed on first authed request).
+ * profile row, with any sign-up opt-ins sent on the confirm call. Never
+ * throws — a failed profile write must not block the user's confirmation
+ * (the row can be healed on first authed request).
  */
 import { PutCommand } from "@aws-sdk/lib-dynamodb";
 import { User } from "@niltv/types";
 import type { PostConfirmationTriggerHandler } from "aws-lambda";
 import { is18Plus } from "../../lib/age";
+import { choicesFromMetadata } from "../../lib/consents";
 import { getDocClient, userKey } from "../../lib/db";
 
 export const handler: PostConfirmationTriggerHandler = async (event) => {
@@ -15,15 +17,20 @@ export const handler: PostConfirmationTriggerHandler = async (event) => {
     const sub = attrs["sub"] ?? event.userName;
     const email = attrs["email"] ?? "";
     const name = attrs["name"] ?? email.split("@")[0] ?? "";
+    const now = new Date();
+    // Sign-up opt-ins arrive with the confirm call (lib/consents.ts).
+    const { consents, phone } = choicesFromMetadata(event.request.clientMetadata, now);
 
     const user = User.parse({
       id: sub,
       name,
       email,
+      ...(phone ? { phone } : {}),
       role: "fan",
       is18plus: is18Plus(attrs["birthdate"] ?? ""),
       pushEnabled: false,
-      createdAt: new Date().toISOString(),
+      createdAt: now.toISOString(),
+      ...(consents ? { consents } : {}),
     });
 
     // Plain item, no GSI attributes — user rows are only ever fetched by key.

@@ -17,6 +17,48 @@ export function inviteFromUrl(pathname: string, search: string): { create: boole
   return { create, email: create ? email : "" };
 }
 
+/**
+ * The sign-up opt-ins. niltv.com shows the same words (niltv-web
+ * assets/js/app.js, CONSENT_TEXT); change both together and bump
+ * SIGNUP_CONSENT_VERSION in @niltv/types.
+ */
+export const CONSENT_TEXT = {
+  email: "I agree to receive emails from NIL TV about competitions, content and updates.",
+  sms: "I agree to receive texts from NIL TV about competitions, content and updates. Message and data rates may apply. Reply STOP to opt out.",
+  partner:
+    "I agree that NIL TV may send me offers and promotions from its brand partners, and may use my information to deliver relevant partner marketing.",
+  note: "These are optional. You can create an account without them.",
+} as const;
+
+export interface ConsentChoices {
+  email: boolean;
+  sms: boolean;
+  partner: boolean;
+  phone: string;
+}
+
+export const NO_CONSENTS: ConsentChoices = { email: false, sms: false, partner: false, phone: "" };
+
+/** Same rule as the server (backend lib/consents.ts normalizePhone). */
+export function phoneLooksValid(raw: string): boolean {
+  const trimmed = raw.trim();
+  const digits = trimmed.replace(/\D/g, "");
+  if (trimmed.startsWith("+")) return digits.length >= 8 && digits.length <= 15;
+  return digits.length === 10 || (digits.length === 11 && digits.startsWith("1"));
+}
+
+/** The opt-ins as Cognito ClientMetadata for the confirm call. */
+export function consentMetadata(choices: ConsentChoices, version: string): Record<string, string> {
+  return {
+    consentVersion: version,
+    consentSource: "portal",
+    consentEmail: String(choices.email),
+    consentSms: String(choices.sms),
+    consentPartner: String(choices.partner),
+    ...(choices.sms ? { phone: choices.phone.trim() } : {}),
+  };
+}
+
 /** Today minus `years`, as YYYY-MM-DD: the latest birthdate the form accepts. */
 export function latestBirthdate(years: number, now: Date = new Date()): string {
   const d = new Date(Date.UTC(now.getFullYear() - years, now.getMonth(), now.getDate()));
