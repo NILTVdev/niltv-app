@@ -121,7 +121,15 @@ export function Applicants({ admin }: { admin: boolean }) {
         </p>
       ) : null}
       {pickable.length > 0 ? (
-        <div className="row" style={{ gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+        <div className="row" style={{ gap: 12 }}>
+          <label className="pickall">
+            <input
+              type="checkbox"
+              checked={allPicked}
+              onChange={(e) => setPicked(e.target.checked ? new Set(pickable) : new Set())}
+            />
+            Select all who can be invited ({pickable.length})
+          </label>
           <button
             type="button"
             className="btn sm"
@@ -147,14 +155,8 @@ export function Applicants({ admin }: { admin: boolean }) {
             <thead>
               <tr>
                 {admin ? (
-                  <th scope="col" className="pick">
-                    <input
-                      type="checkbox"
-                      aria-label="Select everyone shown who can be invited"
-                      checked={allPicked}
-                      disabled={pickable.length === 0}
-                      onChange={(e) => setPicked(e.target.checked ? new Set(pickable) : new Set())}
-                    />
+                  <th scope="col" className="pickcol">
+                    <span className="sr-only">Select</span>
                   </th>
                 ) : null}
                 <th scope="col">Athlete</th>
@@ -237,14 +239,16 @@ function ApplicantRow({
   return (
     <tr>
       {admin ? (
-        <td className="pick">
+        <td className="pickcol">
           {invitable ? (
-            <input
-              type="checkbox"
-              aria-label={`Select ${a.name}`}
-              checked={picked}
-              onChange={(e) => onPick(e.target.checked)}
-            />
+            <label className="pickbox">
+              <input
+                type="checkbox"
+                aria-label={`Select ${a.name}`}
+                checked={picked}
+                onChange={(e) => onPick(e.target.checked)}
+              />
+            </label>
           ) : null}
         </td>
       ) : null}
