@@ -11,6 +11,7 @@ import { ListUsersCommand, CognitoIdentityProviderClient } from "@aws-sdk/client
 import {
   type ApplicantStage,
   CAMPUS_CHANNELS,
+  type PendingAthlete,
   type PortalApplicant,
   type PortalMember,
   firstSafeName,
@@ -32,7 +33,7 @@ export interface DashboardApplication {
 }
 
 /** Dashboard status → stage. `applicant` is the dashboard's word for a new, unreviewed application. */
-const STAGE: Record<string, ApplicantStage> = {
+export const STAGE: Record<string, ApplicantStage> = {
   applicant: "applied",
   approved: "approved",
   agreement_sent: "agreement_sent",
@@ -87,36 +88,56 @@ function appliedAt(raw: string | null | undefined): string | undefined {
   return Number.isNaN(t) ? undefined : new Date(t).toISOString();
 }
 
-/** Join applications with accounts and members. Declined and unknown statuses drop out. */
+/** The roster facts an application gives: display name, campus, school, sport. */
+export function applicationBasics(app: Pick<DashboardApplication, "email" | "first_name" | "last_name" | "university" | "sport" | "campus_channel">): {
+  email: string;
+  name: string;
+  campus?: string;
+  school?: string;
+  sport?: string;
+} {
+  const email = app.email.trim().toLowerCase();
+  const name = [app.first_name, app.last_name].map((s) => (s ?? "").trim()).filter(Boolean).join(" ");
+  const campus = app.campus_channel && CAMPUS_CHANNELS[app.campus_channel] ? app.campus_channel : undefined;
+  return {
+    email,
+    name: firstSafeName([name, nameFromEmail(email)]),
+    ...(campus ? { campus } : {}),
+    ...(app.university ? { school: app.university } : {}),
+    ...(app.sport ? { sport: app.sport } : {}),
+  };
+}
+
+/** Join applications with accounts, members and invites. Declined and unknown statuses drop out. */
 export function buildApplicants(
   apps: readonly DashboardApplication[],
   accountEmails: ReadonlySet<string>,
   members: readonly PortalMember[],
+  pending: readonly PendingAthlete[] = [],
 ): PortalApplicant[] {
+  const invites = new Map(pending.map((p) => [p.applicationId, p]));
   const byApp = new Map(members.filter((m) => m.applicationId !== undefined).map((m) => [m.applicationId!, m]));
   const byEmail = new Map(members.map((m) => [m.email.toLowerCase(), m]));
   const out: PortalApplicant[] = [];
   for (const app of apps) {
     const stage = STAGE[app.status];
     if (!stage || typeof app.email !== "string" || !app.email.includes("@")) continue;
-    const email = app.email.trim().toLowerCase();
+    const basics = applicationBasics(app);
+    const { email } = basics;
     // The application id wins: an admin may have linked an account on another address.
     const member = byApp.get(app.id) ?? (byEmail.get(email)?.applicationId === undefined ? byEmail.get(email) : undefined);
     const athlete = member?.role === "athlete" ? member : undefined;
-    const name = [app.first_name, app.last_name].map((s) => (s ?? "").trim()).filter(Boolean).join(" ");
-    const campus = app.campus_channel && CAMPUS_CHANNELS[app.campus_channel] ? app.campus_channel : undefined;
+    const invite = invites.get(app.id);
     out.push({
       applicationId: app.id,
-      name: firstSafeName([name, nameFromEmail(email)]),
-      email,
-      ...(campus ? { campus } : {}),
-      ...(app.university ? { school: app.university } : {}),
-      ...(app.sport ? { sport: app.sport } : {}),
+      ...basics,
       ...(appliedAt(app.created_at) ? { appliedAt: appliedAt(app.created_at) } : {}),
       stage,
       international: app.international === true,
       hasAccount: member !== undefined || accountEmails.has(email),
       ...(athlete ? { memberSub: athlete.sub, memberStatus: athlete.status } : {}),
+      ...(invite?.invitedAt ? { invitedAt: invite.invitedAt } : {}),
+      ...(invite?.sentAt ? { inviteSentAt: invite.sentAt } : {}),
     });
   }
   return out;

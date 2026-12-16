@@ -14,6 +14,12 @@
  * them up. A sign-up left unfinished for a day is cleared so it cannot block
  * the address.
  *
+ * An admin can invite an athlete before onboarding is accepted (an early
+ * invite, handlers/portal/members.ts). Their pending row is kept while the
+ * application is still in onboarding, and once they are a member this job
+ * keeps their `onboarding` stage and Stripe state current, so Home can ask
+ * them to finish. Accepted, they follow the normal roster rules.
+ *
  * New athletes land as `ready` while Settings.autoEnableAthletes is off
  * (the testing period): an admin enables them in the portal. With it on
  * they are `active` at once and join their channels, and anyone already
@@ -21,7 +27,16 @@
  * school, year, handle) follow the application unless staff edited that
  * field by hand.
  */
-import { CAMPUS_CHANNELS, type PortalMember, PortalMember as PortalMemberSchema, firstSafeName } from "@niltv/types";
+import {
+  type ApplicantStage,
+  CAMPUS_CHANNELS,
+  EARLY_INVITE_STAGES,
+  type PortalMember,
+  PortalMember as PortalMemberSchema,
+  firstSafeName,
+  stripeForStage,
+} from "@niltv/types";
+import { STAGE } from "../../lib/portal/applicants";
 import { dashboardApiKey } from "../../lib/roster";
 import { type UnfinishedSignup, deleteUnfinished, lookupEmail, nameFromEmail } from "../../lib/portal/accounts";
 import { syncChannelMemberships } from "../../lib/portal/conversations";
@@ -52,7 +67,16 @@ export interface AcceptedApplication {
   status: string;
 }
 
-type RosterFields = Pick<PortalMember, "name" | "campus" | "school" | "sport" | "year" | "instagram" | "applicationId" | "stripe">;
+type RosterFields = Pick<
+  PortalMember,
+  "name" | "campus" | "school" | "sport" | "year" | "instagram" | "applicationId" | "stripe" | "onboarding"
+>;
+
+/** An application still in onboarding that an admin may have invited early. */
+export interface InProgressApplication {
+  stage: ApplicantStage;
+  international: boolean;
+}
 
 export function rosterFields(app: AcceptedApplication): RosterFields {
   const name = [app.first_name, app.last_name].map((s) => (s ?? "").trim()).filter(Boolean).join(" ");
@@ -67,6 +91,8 @@ export function rosterFields(app: AcceptedApplication): RosterFields {
     ...(app.instagram ? { instagram: app.instagram.replace(/^@/, "").toLowerCase() } : {}),
     applicationId: app.id,
     stripe: app.international ? "international" : "complete",
+    // Absent means onboarding is done. An early member who finishes loses the field.
+    onboarding: undefined,
   };
 }
 
@@ -81,17 +107,31 @@ export function mergeRoster(member: PortalMember, fields: RosterFields): PortalM
 }
 
 const same = (a: PortalMember, b: PortalMember): boolean =>
-  (["name", "campus", "school", "sport", "year", "instagram", "applicationId", "stripe", "profileId"] as const).every(
+  (["name", "campus", "school", "sport", "year", "instagram", "applicationId", "stripe", "profileId", "onboarding"] as const).every(
     (k) => a[k] === b[k],
   );
 
-async function fetchAccepted(baseUrl: string, apiKey: string): Promise<AcceptedApplication[]> {
-  const res = await fetch(`${baseUrl}/api/applications/?status=accepted&limit=2000`, {
+/**
+ * Every application in one call: the accepted ones the roster is built from,
+ * and those still in an early-invite stage, by application id.
+ */
+async function fetchRoster(
+  baseUrl: string,
+  apiKey: string,
+): Promise<{ accepted: AcceptedApplication[]; inProgress: Map<number, InProgressApplication> }> {
+  const res = await fetch(`${baseUrl}/api/applications/?status=all&limit=2000`, {
     headers: { "X-API-Key": apiKey },
   });
   if (!res.ok) throw new Error(`dashboard applications: HTTP ${res.status}`);
-  const rows = (await res.json()) as AcceptedApplication[];
-  return rows.filter((r) => r.status === "accepted" && typeof r.email === "string" && r.email.includes("@"));
+  const rows = ((await res.json()) as AcceptedApplication[]).filter(
+    (r) => typeof r.email === "string" && r.email.includes("@"),
+  );
+  const inProgress = new Map<number, InProgressApplication>();
+  for (const r of rows) {
+    const stage = STAGE[r.status];
+    if (stage && EARLY_INVITE_STAGES.includes(stage)) inProgress.set(r.id, { stage, international: r.international === true });
+  }
+  return { accepted: rows.filter((r) => r.status === "accepted"), inProgress };
 }
 
 export interface SyncResult {
@@ -123,7 +163,7 @@ const UNFINISHED_AFTER_MS = 24 * 60 * 60 * 1000;
 /** `dryRun` counts what would change and writes nothing (the pre-launch check). */
 export async function syncRoster(
   apps: readonly AcceptedApplication[],
-  opts: { now?: string; dryRun?: boolean } = {},
+  opts: { now?: string; dryRun?: boolean; inProgress?: ReadonlyMap<number, InProgressApplication> } = {},
 ): Promise<SyncResult> {
   const now = opts.now ?? new Date().toISOString();
   const dryRun = opts.dryRun === true;
@@ -173,8 +213,15 @@ export async function syncRoster(
       firstSeenAt: now,
     };
     const known = pending.get(app.id);
+    // An early row that reached accepted is rewritten too: it loses its stage.
     const changed =
-      !known || (["email", "name", "campus", "school", "sport"] as const).some((k) => known[k] !== row[k]);
+      !known ||
+      (["email", "name", "campus", "school", "sport"] as const).some(
+        (k) => known[k] !== (row as Record<string, unknown>)[k],
+      ) ||
+      known.early !== undefined ||
+      known.stage !== undefined ||
+      known.international !== undefined;
     const stale = unfinished.filter((s) => at.getTime() - s.createdAt.getTime() >= UNFINISHED_AFTER_MS);
     // Once per person, but keep trying daily until one really goes out.
     const due =
@@ -285,11 +332,38 @@ export async function syncRoster(
     }
   }
 
+  // Early invites that joined: their stage and Stripe state follow onboarding.
+  const inProgress = opts.inProgress ?? new Map<number, InProgressApplication>();
+  for (const member of members) {
+    if (member.role !== "athlete" || member.applicationId === undefined) continue;
+    const app = inProgress.get(member.applicationId);
+    if (!app) continue;
+    const stripe = member.edited.includes("stripe") ? member.stripe : stripeForStage(app.stage, app.international);
+    if (member.onboarding === app.stage && member.stripe === stripe) continue;
+    try {
+      if (!dryRun) await putMember({ ...member, onboarding: app.stage, ...(stripe ? { stripe } : {}), updatedAt: now });
+      result.updated++;
+    } catch (err) {
+      result.failed++;
+      console.error("portal-roster-sync: onboarding update failed", member.applicationId, err);
+    }
+  }
+
   // Everyone else on the list now has an account, or is no longer accepted.
+  // An early invite stays while its application is still in onboarding.
   // An empty roster is more likely a bad response than a real answer.
   if (!dryRun && apps.length > 0) {
-    for (const id of pending.keys()) {
-      if (!stillPending.has(id)) await deletePending(id);
+    for (const [id, row] of pending) {
+      if (stillPending.has(id)) continue;
+      const app = row.early ? inProgress.get(id) : undefined;
+      if (!app) {
+        await deletePending(id);
+        continue;
+      }
+      if (row.stage !== app.stage) {
+        const { invitedAt: _invitedAt, ...rest } = row;
+        await savePending({ ...rest, stage: app.stage, ...(app.international ? { international: true } : { international: undefined }) });
+      }
     }
   }
   return result;
@@ -303,8 +377,8 @@ export const handler = async (event?: { dryRun?: boolean }): Promise<SyncResult>
   const baseUrl = process.env.DASHBOARD_API_URL;
   const keyParam = process.env.DASHBOARD_API_KEY_PARAM;
   if (!baseUrl || !keyParam) throw new Error("DASHBOARD_API_URL / DASHBOARD_API_KEY_PARAM unset");
-  const apps = await fetchAccepted(baseUrl, await dashboardApiKey(keyParam));
-  const result = await syncRoster(apps, { dryRun: event?.dryRun === true });
+  const { accepted: apps, inProgress } = await fetchRoster(baseUrl, await dashboardApiKey(keyParam));
+  const result = await syncRoster(apps, { dryRun: event?.dryRun === true, inProgress });
   // Counts only: names stay out of the logs.
   const { unmatched: _names, ...counts } = result;
   console.log("portal-roster-sync", JSON.stringify(counts));

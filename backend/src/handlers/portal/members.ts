@@ -9,6 +9,8 @@
  *   POST  /v1/invites/{email}/resend   send the invite email again (once an hour)
  *   DELETE /v1/invites/{email} cancel an invite
  *   PATCH /v1/members/{sub}    edit a member (see canEdit for who may change what)
+ *   POST  /v1/athletes/applicants/invite   invite applicants to create an account,
+ *                              also before onboarding is accepted (admin; once a day each)
  *   GET   /v1/athletes/pending accepted athletes with no account yet (staff + admin)
  *   POST  /v1/athletes/pending/{id}/invite   send the invite now (admin; once a day each)
  *   POST  /v1/athletes/pending/{id}/link     connect them to an account on another email (admin)
@@ -19,7 +21,11 @@
  */
 import {
   ApiError,
+  ApplicantInviteRequest,
+  type ApplicantInviteOutcome,
+  ApplicantInviteResponse,
   ApplicantsResponse,
+  EARLY_INVITE_STAGES,
   MemberAddRequest,
   type MemberInvite,
   MemberInviteResponse,
@@ -37,14 +43,20 @@ import {
 import { json } from "../../lib/http";
 import { type Caller, can, conflictResult, denied } from "../../lib/portal/access";
 import { deleteUnfinished, findAccountByEmail, lookupEmail, nameFromEmail } from "../../lib/portal/accounts";
-import { buildApplicants, fetchApplications, verifiedAccountEmails } from "../../lib/portal/applicants";
+import {
+  STAGE,
+  applicationBasics,
+  buildApplicants,
+  fetchApplications,
+  verifiedAccountEmails,
+} from "../../lib/portal/applicants";
 import { audit } from "../../lib/portal/audit";
 import { dashboardApiKey } from "../../lib/roster";
 import { leaveAllGroups, syncChannelMemberships } from "../../lib/portal/conversations";
 import { createMember, getMember, getSettings, listMembers, putMember, putSettings } from "../../lib/portal/members";
 import { siteSignupUrl } from "../../lib/portal/emails";
 import { enqueue, enqueueOrThrow } from "../../lib/portal/notify";
-import { claimInvite, deletePending, getPending, listPending, releaseInvite } from "../../lib/portal/pending";
+import { claimInvite, deletePending, getPending, listPending, releaseInvite, savePending } from "../../lib/portal/pending";
 import {
   claimInviteSend,
   deleteInvite,
@@ -56,6 +68,32 @@ import {
 import { badRequest, notFound, ok, portalHandler } from "../../lib/portal/router";
 
 type MemberUpdate = ReturnType<typeof MemberUpdateRequest.parse>;
+
+/**
+ * Queue the create-your-account invite for a pending athlete, at most once a
+ * day each. "wait": one went out in the last 24 hours. "failed": the notice
+ * never reached the queue, so the hold is given back.
+ */
+async function sendPendingInvite(id: number, email: string, at: Date): Promise<"sent" | "wait" | "failed"> {
+  if (!(await claimInvite(id, at))) return "wait";
+  try {
+    // Starting over: a sign-up left unfinished on this address would block them.
+    await deleteUnfinished((await lookupEmail(email)).unfinished);
+    await enqueueOrThrow({ type: "invite", applicationId: id });
+    return "sent";
+  } catch (err) {
+    console.error("portal: invite not queued", id, err);
+    await releaseInvite(id, at);
+    return "failed";
+  }
+}
+
+function dashboardConfig(): { baseUrl: string; keyParam: string } {
+  const baseUrl = process.env.DASHBOARD_API_URL;
+  const keyParam = process.env.DASHBOARD_API_KEY_PARAM;
+  if (!baseUrl || !keyParam) throw new Error("DASHBOARD_API_URL / DASHBOARD_API_KEY_PARAM unset");
+  return { baseUrl, keyParam };
+}
 
 const noAccountResult = () =>
   json(
@@ -233,15 +271,73 @@ export const handler = portalHandler({
 
   "GET /v1/athletes/applicants": async ({ caller }) => {
     if (!can(caller, "viewRoster")) return denied();
-    const baseUrl = process.env.DASHBOARD_API_URL;
-    const keyParam = process.env.DASHBOARD_API_KEY_PARAM;
-    if (!baseUrl || !keyParam) throw new Error("DASHBOARD_API_URL / DASHBOARD_API_KEY_PARAM unset");
-    const [apps, emails, members] = await Promise.all([
+    const { baseUrl, keyParam } = dashboardConfig();
+    const [apps, emails, members, pending] = await Promise.all([
       dashboardApiKey(keyParam).then((key) => fetchApplications(baseUrl, key)),
       verifiedAccountEmails(),
       listMembers(),
+      listPending(),
     ]);
-    return ok(ApplicantsResponse.parse({ applicants: buildApplicants(apps, emails, members) }));
+    return ok(ApplicantsResponse.parse({ applicants: buildApplicants(apps, emails, members, pending) }));
+  },
+
+  /**
+   * Invite applicants to create their account, also before onboarding is
+   * accepted (agreement or Stripe still to do). Each gets a pending row; an
+   * early one is marked so the roster sync keeps it while onboarding goes on.
+   * They join with full athlete access and Home asks them to finish.
+   * Not yet reviewed, declined and already-members are skipped.
+   */
+  "POST /v1/athletes/applicants/invite": async ({ caller, body }) => {
+    if (!can(caller, "manageAccess")) return denied();
+    const req = body(ApplicantInviteRequest);
+    if (!req) return badRequest();
+    const { baseUrl, keyParam } = dashboardConfig();
+    const [apps, members, pending] = await Promise.all([
+      dashboardApiKey(keyParam).then((key) => fetchApplications(baseUrl, key)),
+      listMembers(),
+      listPending(),
+    ]);
+    const byId = new Map(apps.map((a) => [a.id, a]));
+    const memberApps = new Set(members.filter((m) => m.applicationId !== undefined).map((m) => m.applicationId!));
+    const memberEmails = new Set(members.map((m) => m.email.toLowerCase()));
+    const known = new Map(pending.map((p) => [p.applicationId, p]));
+    const at = new Date();
+    const results: { applicationId: number; outcome: ApplicantInviteOutcome }[] = [];
+
+    for (const id of [...new Set(req.applicationIds)]) {
+      const app = byId.get(id);
+      const stage = app ? STAGE[app.status] : undefined;
+      const eligible = stage === "accepted" || (stage !== undefined && EARLY_INVITE_STAGES.includes(stage));
+      if (!app || !stage || !eligible || typeof app.email !== "string" || !app.email.includes("@")) {
+        results.push({ applicationId: id, outcome: "ineligible" });
+        continue;
+      }
+      const basics = applicationBasics(app);
+      if (memberApps.has(id) || memberEmails.has(basics.email)) {
+        results.push({ applicationId: id, outcome: "member" });
+        continue;
+      }
+      try {
+        const early = stage !== "accepted";
+        const prior = known.get(id);
+        await savePending({
+          applicationId: id,
+          ...basics,
+          // Only an early row carries its stage; an accepted one is the usual row.
+          ...(early ? { stage, early: true, ...(app.international ? { international: true } : {}) } : {}),
+          ...(prior?.sentAt ? { sentAt: prior.sentAt } : {}),
+          firstSeenAt: at.toISOString(),
+        });
+        const outcome = await sendPendingInvite(id, basics.email, at);
+        if (outcome === "sent") audit(caller.sub, early ? "member.invite.early" : "member.invite", String(id));
+        results.push({ applicationId: id, outcome });
+      } catch (err) {
+        console.error("portal: applicant invite failed", id, err);
+        results.push({ applicationId: id, outcome: "failed" });
+      }
+    }
+    return ok(ApplicantInviteResponse.parse({ results }));
   },
 
   "GET /v1/athletes/pending": async ({ caller }) => {
@@ -285,19 +381,13 @@ export const handler = portalHandler({
     const row = await getPending(id);
     if (!row) return notFound();
     const at = new Date();
-    const next = await claimInvite(id, at);
-    if (!next) return conflictResult("CONFLICT", `An invite already went to ${row.email} in the last 24 hours.`);
-    try {
-      // Starting over: a sign-up left unfinished on this address would block them.
-      await deleteUnfinished((await lookupEmail(row.email)).unfinished);
-      await enqueueOrThrow({ type: "invite", applicationId: id });
-    } catch (err) {
-      console.error("portal: invite not queued", id, err);
-      await releaseInvite(id, at);
+    const outcome = await sendPendingInvite(id, row.email, at);
+    if (outcome === "wait") return conflictResult("CONFLICT", `An invite already went to ${row.email} in the last 24 hours.`);
+    if (outcome === "failed") {
       return json(503, ApiError.parse({ error: "TRY_AGAIN", message: "The invite did not go out. Try again in a minute." }));
     }
     audit(caller.sub, "member.invite", String(id));
-    return ok(next);
+    return ok((await getPending(id)) ?? row);
   },
 
   /**

@@ -10,7 +10,10 @@
  * surface as temporary errors (status 0 or 429) that reads retry.
  */
 import {
+  APPLICANT_INVITE_BATCH,
   ApiError as ApiErrorBody,
+  ApplicantInviteRequest,
+  ApplicantInviteResponse,
   ApplicantsResponse,
   AttachmentStartRequest,
   AttachmentStartResponse,
@@ -262,6 +265,21 @@ export const api = {
   updateMember: (sub: string, input: z.input<typeof MemberUpdateRequest>) =>
     request("PATCH", `/v1/members/${enc(sub)}`, PortalMember, bodyOf(MemberUpdateRequest, input)),
   applicants: () => request("GET", "/v1/athletes/applicants", ApplicantsResponse),
+  /** Create-account invites for applicants, sent a batch at a time; outcomes in the order asked. */
+  inviteApplicants: async (applicationIds: readonly number[]): Promise<ApplicantInviteResponse["results"]> => {
+    const results: ApplicantInviteResponse["results"] = [];
+    for (let i = 0; i < applicationIds.length; i += APPLICANT_INVITE_BATCH) {
+      const batch = applicationIds.slice(i, i + APPLICANT_INVITE_BATCH);
+      const res = await request(
+        "POST",
+        "/v1/athletes/applicants/invite",
+        ApplicantInviteResponse,
+        bodyOf(ApplicantInviteRequest, { applicationIds: batch }),
+      );
+      results.push(...res.results);
+    }
+    return results;
+  },
   pendingAthletes: () => request("GET", "/v1/athletes/pending", PendingAthletesResponse),
   inviteAthlete: (applicationId: number) =>
     request("POST", `/v1/athletes/pending/${applicationId}/invite`, PendingAthlete),

@@ -84,6 +84,21 @@ describe("first portal sign-in", () => {
     expect(m.syncChannelMemberships).toHaveBeenCalled();
   });
 
+  it("brings an early invite in mid-onboarding, with its stage and Stripe state", async () => {
+    m.getSettings.mockResolvedValue(settings({ autoEnableAthletes: true }));
+    m.listPending.mockResolvedValue([
+      { applicationId: 7, email: "casey@example.com", name: "Casey Reed", stage: "stripe_pending", early: true, firstSeenAt: NOW.toISOString() },
+    ]);
+    const member = await joinOnFirstSignIn(account, NOW);
+    expect(member).toMatchObject({ role: "athlete", status: "active", onboarding: "stripe_pending", stripe: "pending" });
+  });
+
+  it("gives an accepted athlete no onboarding stage", async () => {
+    m.listPending.mockResolvedValue([{ applicationId: 7, email: "casey@example.com", name: "Casey Reed", firstSeenAt: NOW.toISOString() }]);
+    const member = await joinOnFirstSignIn(account, NOW);
+    expect(member?.onboarding).toBeUndefined();
+  });
+
   it("leaves anyone else out", async () => {
     expect(await joinOnFirstSignIn(account, NOW)).toBeUndefined();
     expect(m.createMember).not.toHaveBeenCalled();

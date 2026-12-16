@@ -10,7 +10,7 @@
  *
  * Anyone else stays out (403 NOT_MEMBER).
  */
-import { type PortalMember, PortalMember as PortalMemberSchema, firstSafeName, isStaffRole } from "@niltv/types";
+import { type PortalMember, PortalMember as PortalMemberSchema, firstSafeName, isStaffRole, stripeForStage } from "@niltv/types";
 import { audit } from "./audit";
 import { nameFromEmail } from "./accounts";
 import { syncChannelMemberships } from "./conversations";
@@ -66,6 +66,9 @@ export async function joinOnFirstSignIn(account: SignedInAccount, now: Date = ne
       status: settings.autoEnableAthletes ? "active" : "ready",
       desks: [],
       applicationId: pending.applicationId,
+      // An early invite joins mid-onboarding; Home asks them to finish. The
+      // roster sync keeps both fields current from then on.
+      ...(pending.early && pending.stage ? { onboarding: pending.stage, stripe: stripeForStage(pending.stage, pending.international === true) } : {}),
       ...(pending.campus ? { campus: pending.campus } : {}),
       ...(pending.school ? { school: pending.school } : {}),
       ...(pending.sport ? { sport: pending.sport } : {}),

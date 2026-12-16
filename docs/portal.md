@@ -74,6 +74,21 @@ change both together and bump `SIGNUP_CONSENT_VERSION`.
   the agreement and Stripe stay in the dashboard. Once an athlete is accepted and
   the sync has made them a `ready` member, an admin approves them there, which is
   the same as Enable on the roster.
+- **Early invites.** An admin can invite applicants from Applicants before
+  onboarding is done: anyone approved (`approved`, `agreement_sent`, `signed`,
+  `stripe_pending`) or accepted, never one still in review or declined. Invite
+  on a row sends one; ticking rows and Invite selected sends several
+  (`POST /v1/athletes/applicants/invite`, 25 a call, the portal batches more).
+  Each gets the same pending row and invite email as an accepted athlete, at
+  most once a day per person. A row for an application not yet accepted carries
+  `early`, its `stage` and `international`; the sync keeps it while the
+  application is still in one of those stages and moves its stage along. On
+  first sign-in they join with full athlete access, plus `onboarding` (the
+  stage) and the Stripe state it implies. The sync keeps both current, and Home
+  shows a reminder of what is left (the DocuSign email, then the Stripe link)
+  with a button to message Athlete support. Once the dashboard accepts them the
+  sync clears `onboarding` and the reminder goes. An accepted row or member
+  never carries a stage.
 - **Unfinished sign-ups** block an address: it cannot sign up again, sign in or
   reset. Someone with the password gets the code step by signing in. Otherwise the
   sync deletes one older than a day on a pending address, and an admin's Send again
@@ -144,7 +159,7 @@ All in the stage's single table. Keys are built only in `src/lib/db.ts`.
 |---|---|---|
 | Member | `USER#{sub} / PORTAL` | role, status, roster fields, desks, notification settings, `lastSeenAt`; GSI1 `PORTAL#MEMBERS` |
 | Settings | `PORTAL#CONFIG / META` | desk emails, support email, auto-enable, welcome and invite emails, the two notification switches |
-| Pending athlete | `PORTAL#PENDING / APP#{applicationId}` | an accepted athlete with no confirmed account: name, email, campus, sport, `firstSeenAt`, `invitedAt` |
+| Pending athlete | `PORTAL#PENDING / APP#{applicationId}` | an accepted or early-invited athlete with no confirmed account: name, email, campus, sport, `firstSeenAt`, `invitedAt`, `sentAt`; early rows add `early`, `stage`, `international` |
 | Member invite | `PORTAL#INVITES / EMAIL#{email}` | someone staff added before they had an account: role, name, desks, note, who invited, `queuedAt`, `sentAt` |
 | Conversation | `CONV#{id} / META` | `seq` counts messages; GSI1 `CONVS#ALL` or `DESK#{desk}` |
 | Message | `CONV#{id} / MSG#{ulid}` | `hidden` for staff moderation |

@@ -395,6 +395,8 @@ td .c { font-size: 12px; color: var(--faint); overflow-wrap: anywhere; }
 #ath-panel { gap: 22px; }
 /* Applicants: the onboarding checklist, one step per line. */
 .applicants td { vertical-align: top; }
+.applicants .pick { width: 36px; padding-right: 0; }
+.applicants td.pick input { margin-top: 3px; }
 .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: 13px; color: var(--faint); }
 .steps li { display: flex; gap: 8px; align-items: baseline; white-space: nowrap; }
 .steps li > span[aria-hidden] { width: 12px; flex: none; text-align: center; }

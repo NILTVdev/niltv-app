@@ -225,6 +225,28 @@ export type NotifyPrefsUpdate = z.infer<typeof NotifyPrefsUpdate>;
 export const StripeState = z.enum(["none", "pending", "complete", "international"]);
 export type StripeState = z.infer<typeof StripeState>;
 
+/**
+ * Where an application stands in dashboard onboarding. The dashboard owns
+ * every step up to accepted (staff review, agreement, Stripe). The roster
+ * sync lets accepted athletes in; an admin can invite one earlier.
+ */
+export const ApplicantStage = z.enum(["applied", "approved", "agreement_sent", "signed", "stripe_pending", "accepted"]);
+export type ApplicantStage = z.infer<typeof ApplicantStage>;
+
+/**
+ * Stages an admin may invite from before onboarding is finished: approved
+ * by staff, with the agreement or Stripe still to do. `applied` (not yet
+ * reviewed) never qualifies; `accepted` uses the normal invite.
+ */
+export const EARLY_INVITE_STAGES: readonly ApplicantStage[] = ["approved", "agreement_sent", "signed", "stripe_pending"];
+
+/** Stripe state as onboarding implies it. International athletes skip Stripe. */
+export function stripeForStage(stage: ApplicantStage, international: boolean): StripeState {
+  if (international) return "international";
+  if (stage === "accepted") return "complete";
+  return stage === "stripe_pending" ? "pending" : "none";
+}
+
 /** A portal account (USER#{sub} / PORTAL). Staff see every field; nobody else sees another member's row. */
 export const PortalMember = z.object({
   sub: z.string().min(1),
@@ -246,6 +268,12 @@ export const PortalMember = z.object({
   /** dashboard applications.id this athlete came from */
   applicationId: z.number().int().optional(),
   stripe: StripeState.optional(),
+  /**
+   * athletes invited early: where their dashboard onboarding stands, kept
+   * current by the roster sync, and Home asks them to finish the agreement
+   * or Stripe. Absent once onboarding is accepted.
+   */
+  onboarding: ApplicantStage.optional(),
   /** guests: who they are to us ("Gaming partner", "Photographer") */
   note: z.string().optional(),
   /** fields staff set by hand; the onboarding sync leaves these alone */
@@ -382,19 +410,19 @@ export const PendingAthlete = z.object({
   invitedAt: IsoDate.optional(),
   /** when an invite really went out; until then it is retried once a day */
   sentAt: IsoDate.optional(),
+  /** early rows only: onboarding stage when last seen. Absent on an accepted row. */
+  stage: ApplicantStage.optional(),
+  international: z.boolean().optional(),
+  /**
+   * An admin invited them before onboarding was accepted. The roster sync
+   * keeps the row while the application is still in an early stage.
+   */
+  early: z.boolean().optional(),
 });
 export type PendingAthlete = z.infer<typeof PendingAthlete>;
 
 export const PendingAthletesResponse = z.object({ pending: z.array(PendingAthlete) });
 export type PendingAthletesResponse = z.infer<typeof PendingAthletesResponse>;
-
-/**
- * Where an application stands in dashboard onboarding. The dashboard owns
- * every step up to accepted (staff review, agreement, Stripe); the portal
- * only lets accepted athletes in.
- */
-export const ApplicantStage = z.enum(["applied", "approved", "agreement_sent", "signed", "stripe_pending", "accepted"]);
-export type ApplicantStage = z.infer<typeof ApplicantStage>;
 
 /** One niltv.com athlete application, with what is still missing before portal access. */
 export const PortalApplicant = z.object({
@@ -414,11 +442,36 @@ export const PortalApplicant = z.object({
   /** the portal member for this application, once the roster sync made one */
   memberSub: z.string().optional(),
   memberStatus: PortalMemberStatus.optional(),
+  /** when the last invite to create an account was queued, and when one really went out */
+  invitedAt: IsoDate.optional(),
+  inviteSentAt: IsoDate.optional(),
 });
 export type PortalApplicant = z.infer<typeof PortalApplicant>;
 
 export const ApplicantsResponse = z.object({ applicants: z.array(PortalApplicant) });
 export type ApplicantsResponse = z.infer<typeof ApplicantsResponse>;
+
+/** Admins invite applicants to create an account, one or several at once. */
+/** At most one batch per call: each invite is a few round trips, and the call has seconds. */
+export const APPLICANT_INVITE_BATCH = 25;
+
+export const ApplicantInviteRequest = z.object({
+  applicationIds: z.array(z.number().int().positive()).min(1).max(APPLICANT_INVITE_BATCH),
+});
+export type ApplicantInviteRequest = z.infer<typeof ApplicantInviteRequest>;
+
+/**
+ * sent: queued. wait: one already went out in the last 24 hours. member:
+ * already in the portal. ineligible: not reviewed yet, declined, or unknown.
+ * failed: could not be queued; try again.
+ */
+export const ApplicantInviteOutcome = z.enum(["sent", "wait", "member", "ineligible", "failed"]);
+export type ApplicantInviteOutcome = z.infer<typeof ApplicantInviteOutcome>;
+
+export const ApplicantInviteResponse = z.object({
+  results: z.array(z.object({ applicationId: z.number().int(), outcome: ApplicantInviteOutcome })),
+});
+export type ApplicantInviteResponse = z.infer<typeof ApplicantInviteResponse>;
 
 /** An admin connects a pending athlete to the account they really use. */
 export const PendingLinkRequest = z.object({ email: z.string().email().max(254) });

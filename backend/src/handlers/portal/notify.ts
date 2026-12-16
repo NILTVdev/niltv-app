@@ -603,7 +603,10 @@ async function inviteNotice(applicationId: number, now: Date): Promise<void> {
       "Use this exact address. That is how we connect the account to your athlete record. The same account also signs you in on niltv.com.",
     ],
     button: { label: "Create your account", path: inviteSignupPath(row.email) },
-    tail: "You get this because you were accepted as a NIL TV athlete.",
+    // An early invite comes before onboarding is accepted.
+    tail: row.early
+      ? "You get this because you applied to be a NIL TV athlete and the team invited you to the portal."
+      : "You get this because you were accepted as a NIL TV athlete.",
   });
   if (sent) await markInviteSent(applicationId, now);
   else if (!isTestAddress(row.email)) throw new Error(`invite email failed for application ${applicationId}`);
