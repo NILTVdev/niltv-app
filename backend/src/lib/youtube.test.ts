@@ -376,6 +376,69 @@ describe("YouTube-only rows", () => {
     expect(plan.link.map((l) => l.clipId)).toEqual(["ig-1"]);
   });
 
+  it("gives a video to one clip when series titles differ by a word", () => {
+    const vids = [
+      video({ id: YT_A, title: "Duke Lacrosse Plays Guess The Movie From The Emoji!", durationSec: 108, publishedAt: "2026-10-08T20:00:00.000Z" }),
+      // more series uploads, so the shared words are not rare on this channel
+      video({ id: YT_B, title: "Duke Wrestling Plays Guess The Movie From The Emoji!", durationSec: 300 }),
+      video({ id: "CCCCCCCCCCC", title: "Duke Soccer Plays Guess The Movie From The Emoji!", durationSec: 400 }),
+    ];
+    const lacrosse = clip({ id: "ig-1", title: "Duke Lacrosse Plays Guess The Movie From The Emoji!", durationSec: 101, publishedAt: "2026-10-08T16:00:00.000Z", youtubeId: YT_A });
+    const athletes = { id: "ig-2", title: "Duke Athletes Play Guess The Movie From The Emoji!", durationSec: 107, publishedAt: "2026-10-06T16:00:00.000Z" };
+    // a stored wrong link is removed
+    const stored = planYoutubeSync(vids, true, [lacrosse, clip({ ...athletes, youtubeId: YT_A, youtubeLinkBy: "auto" })], NOW, new Map([["ig-1", "vertical"], ["ig-2", "vertical"]]));
+    expect(stored.unlink).toEqual([{ clipId: "ig-2", youtubeId: YT_A }]);
+    expect(stored.link).toEqual([]);
+    // and never planned in the first place
+    const fresh = planYoutubeSync(vids, true, [lacrosse, clip(athletes)], NOW, new Map([["ig-1", "vertical"]]));
+    expect(fresh.link).toEqual([]);
+    expect(fresh.unlink).toEqual([]);
+  });
+
+  it("gives a contested video to the clip posted closest to the upload, not the closest title", () => {
+    const vids = [
+      video({ id: YT_A, title: "Play Guess The Song in 3 Seconds w/ Duke Women's Lacrosse!", durationSec: 50, publishedAt: "2026-10-23T17:00:00.000Z" }),
+      video({ id: YT_B, title: "Play guess the song with Duke Women's Lacrosse, full set", durationSec: 400 }),
+      video({ id: "CCCCCCCCCCC", title: "Play guess the song in 3 seconds again", durationSec: 500 }),
+    ];
+    // the stored link went to the closer title, posted three days later
+    const later = clip({ id: "ig-1", title: "Play Guess The Song In 3 Seconds With Duke Women's Lacrosse!", durationSec: 50, publishedAt: "2026-10-26T17:00:00.000Z", youtubeId: YT_A });
+    const sameDay = clip({ id: "ig-2", title: "Guess The Song In 3 Seconds With Duke Women's Lacrosse", durationSec: 49, publishedAt: "2026-10-23T15:00:00.000Z" });
+    const plan = planYoutubeSync(vids, true, [later, sameDay], NOW, new Map([["ig-1", "vertical"]]));
+    expect(plan.link.map((l) => [l.clipId, l.youtubeId])).toEqual([["ig-2", YT_A]]);
+    expect(plan.unlink).toEqual([{ clipId: "ig-1", youtubeId: YT_A }]);
+  });
+
+  it("falls back to the closest length when neither post went up with the upload", () => {
+    const vids = [video({ id: YT_A, title: "MEDIA DAY #freshmen #duke #mediaday", durationSec: 8, publishedAt: "2026-08-24T17:00:00.000Z" })];
+    const plan = planYoutubeSync(
+      vids,
+      true,
+      [
+        clip({ id: "ig-1", title: "Media day", durationSec: 7, publishedAt: "2026-09-16T17:00:00.000Z", youtubeId: YT_A }),
+        clip({ id: "ig-2", title: "MEDIA DAY", durationSec: 8, publishedAt: "2026-07-28T17:00:00.000Z", youtubeId: YT_A, youtubeLinkBy: "auto" }),
+      ],
+      NOW,
+      new Map([["ig-1", "vertical"], ["ig-2", "vertical"]]),
+    );
+    expect(plan.unlink).toEqual([{ clipId: "ig-1", youtubeId: YT_A }]);
+  });
+
+  it("lets the same post from both pipelines share its video", () => {
+    const plan = planYoutubeSync(
+      [video({ id: YT_A, title: "Pearl Jam on the aux", durationSec: 20, publishedAt: "2026-04-13T18:00:00.000Z" })],
+      true,
+      [
+        clip({ id: "ig-1", title: "Pearl Jam on the aux", durationSec: 20, publishedAt: "2026-04-13T16:00:00.000Z", youtubeId: YT_A }),
+        clip({ id: "tbtv-AbC", title: "Pearl Jam on the aux", durationSec: 20, publishedAt: "2026-04-13T16:00:00.000Z", youtubeId: YT_A }),
+      ],
+      NOW,
+      new Map([["ig-1", "vertical"], ["tbtv-AbC", "vertical"]]),
+    );
+    expect(plan.unlink).toEqual([]);
+    expect(plan.link).toEqual([]);
+  });
+
   it("does not add a reworded re-upload of a clip that is already linked", () => {
     const plan = planYoutubeSync(
       [

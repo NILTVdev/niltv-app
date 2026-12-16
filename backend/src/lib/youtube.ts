@@ -18,8 +18,9 @@
  *                 (everything public on the channel is approved for the site)
  *        retire   a yt- row whose video now has a real site copy, or that is
  *                 no longer public/embeddable: tombstone it
- *        unlink   a linked clip whose video is gone: drop the link so the
- *                 site falls back to our own file
+ *        unlink   a linked clip whose video is gone, or that lost the video
+ *                 to a clip posted closer to the upload: drop the link so
+ *                 the site falls back to our own file
  *   3. applyYoutubeSync: writes the plan.
  *
  * Staff decisions win: a staff link is never moved, a rejected id is never
@@ -63,6 +64,8 @@ export const DURATION_TOLERANCE_SEC = 3;
 export const LENGTH_TOLERANCE_SHARE = 0.08;
 /** A YouTube video this many times longer than a matching clip is its full version: new content. */
 export const FULL_VERSION_RATIO = 1.5;
+/** A post this close to a YouTube upload (in days, time zones included) went up with it. */
+export const SAME_DAY_DAYS = 1.5;
 /**
  * Uploads published before this never get a YouTube-only row (product decision:
  * only content posted April 2026 onward; the channel's older livestreams and
@@ -493,6 +496,70 @@ export function planYoutubeSync(
     });
     carry(v.id, c.id);
   }
+
+  // 1b. One video, one clip (staff links and the same post read by both
+  // pipelines aside). Series titles that differ
+  // by one common word ("Duke Lacrosse Plays ..." / "Duke Athletes Play ...")
+  // or not at all (two "Guess The Song" episodes from one trip) each pass as
+  // sure for the same upload. Titles cannot settle it; the posting date can,
+  // when the upload went to YouTube with its post. Ranking: staff, then a
+  // post within a day and a half of the upload, then the closest length,
+  // then the title, then the nearest date.
+  const clipById = new Map(real.map((c) => [c.id, c]));
+  for (const videoId of [...effective.keys()]) {
+    const carriers = effective.get(videoId) ?? [];
+    if (carriers.length < 2) continue;
+    const scoreOf = (clipId: string): PairScore | undefined =>
+      (byClip.get(clipId) ?? []).find((p) => p.videoId === videoId);
+    const rank = (clipId: string): number[] => {
+      const c = clipById.get(clipId);
+      const p = scoreOf(clipId);
+      return [
+        c?.youtubeLinkBy === "staff" ? 1 : 0,
+        p?.days !== null && p?.days !== undefined && p.days <= SAME_DAY_DAYS ? 1 : 0,
+        -(p?.lengthDelta ?? 9e9),
+        p?.text ?? 0,
+        -(p?.days ?? 9e9),
+        c?.youtubeId === videoId ? 1 : 0,
+      ];
+    };
+    const ordered = [...carriers].sort((a, b) => {
+      const ra = rank(a), rb = rank(b);
+      for (let i = 0; i < ra.length; i++) if (ra[i] !== rb[i]) return (rb[i] ?? 0) - (ra[i] ?? 0);
+      return 0;
+    });
+    const keep = [ordered[0] ?? ""];
+    for (const clipId of ordered.slice(1)) {
+      const c = clipById.get(clipId);
+      if (!c) continue;
+      // the same post read by the other pipeline (tbtv-{code} / ig-{id})
+      const samePost = keep.some((k) => {
+        const o = clipById.get(k);
+        return (
+          o !== undefined &&
+          o.id.split("-")[0] !== c.id.split("-")[0] &&
+          o.publishedAt !== undefined &&
+          c.publishedAt !== undefined &&
+          Math.abs(Date.parse(o.publishedAt) - Date.parse(c.publishedAt)) < 86_400_000
+        );
+      });
+      if (c.youtubeLinkBy === "staff" || samePost) {
+        keep.push(clipId);
+        continue;
+      }
+      // the losing claim: drop a planned link (a move keeps the old link), or
+      // unlink a stored automatic one
+      const planned = plan.link.findIndex((l) => l.clipId === clipId);
+      if (planned >= 0) {
+        const from = plan.link[planned]?.from;
+        plan.link.splice(planned, 1);
+        if (from && byId.get(from)?.playable) carry(from, clipId);
+      } else if (c.youtubeId === videoId) {
+        plan.unlink.push({ clipId, youtubeId: videoId });
+      }
+    }
+    effective.set(videoId, keep);
+  }
   const linkedClipIds = new Set([...effective.values()].flat());
 
   // 2. Per video: retire, reshape, park for staff, or add.
@@ -763,9 +830,10 @@ export async function applyYoutubeSync(table: string, plan: YoutubeSyncPlan, row
         new UpdateCommand({
           TableName: table,
           Key: contentKey(u.clipId),
-          ConditionExpression: "youtubeId = :y",
+          ConditionExpression: "youtubeId = :y AND (attribute_not_exists(youtubeLink.#by) OR youtubeLink.#by <> :staff)",
           UpdateExpression: "REMOVE youtubeId, youtubeOrientation, youtubeLink",
-          ExpressionAttributeValues: { ":y": u.youtubeId },
+          ExpressionAttributeNames: { "#by": "by" },
+          ExpressionAttributeValues: { ":y": u.youtubeId, ":staff": "staff" },
         }),
       ), "unlinked");
   }
