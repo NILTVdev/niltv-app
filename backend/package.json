@@ -39,7 +39,7 @@
     "@types/aws-lambda": "^8.10.0",
     "@types/node": "^22.0.0",
     "@types/web-push": "3.6.4",
-    "aws-cdk": "^2.0.0",
+    "aws-cdk": "^2.1150.0",
     "esbuild": "^0.24.0",
     "tsx": "^4.0.0",
     "typescript": "^5.5.0",

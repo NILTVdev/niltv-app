@@ -14,7 +14,11 @@ import {
   notifTargetGsi1Pk,
   userKey,
 } from "./db";
+import { DEFAULT_NOTIFICATION_PREFERENCES } from "@niltv/types";
+import type { NotificationPreferences } from "@niltv/types";
 import type { Item } from "./shape";
+
+export type PushCategory = keyof NotificationPreferences;
 
 export interface PushNotification {
   title: string;
@@ -36,12 +40,19 @@ const EXPO_CHUNK_SIZE = 100;
 /** DynamoDB BatchGetItem / BatchWriteItem limits. */
 const BATCH_GET_SIZE = 100;
 const BATCH_WRITE_SIZE = 25;
+const BATCH_GET_MAX_RETRIES = 4;
+const BATCH_GET_RETRY_BASE_MS = 50;
 
 const chunk = <T>(items: readonly T[], size: number): T[][] => {
   const chunks: T[][] = [];
   for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size));
   return chunks;
 };
+
+const wait = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 
 const table = (): string => process.env.TABLE_NAME ?? "";
 
@@ -101,43 +112,80 @@ const toDevice = (row: Item): PushDevice => ({
 });
 
 /**
- * Keep only devices whose owner still has the global push toggle on
- * (design §7: user.pushEnabled checked at fanout, not at registration).
+ * Keep only devices whose owner has both the global push toggle and this
+ * notification category enabled. Missing or malformed category values use
+ * the shared legacy defaults.
  */
-async function filterPushEnabled(devices: PushDevice[]): Promise<PushDevice[]> {
+async function filterPushEnabled(
+  devices: PushDevice[],
+  category: PushCategory,
+): Promise<PushDevice[]> {
   const userIds = [...new Set(devices.map((d) => d.userId))];
   if (userIds.length === 0) return [];
   const db = getDocClient();
-  const enabled = new Set<string>();
+  const deliverable = new Set<string>();
   for (const ids of chunk(userIds, BATCH_GET_SIZE)) {
-    const { Responses } = await db.send(
-      new BatchGetCommand({
-        RequestItems: {
-          [table()]: {
-            Keys: ids.map((id) => userKey(id)),
-            ProjectionExpression: "PK, pushEnabled",
+    let keys = ids.map((id) => userKey(id));
+    for (let attempt = 0; ; attempt += 1) {
+      const { Responses, UnprocessedKeys } = await db.send(
+        new BatchGetCommand({
+          RequestItems: {
+            [table()]: {
+              Keys: keys,
+              ProjectionExpression: "PK, pushEnabled, notificationPreferences",
+            },
           },
-        },
-      }),
-    );
-    for (const row of Responses?.[table()] ?? []) {
-      if (row["pushEnabled"] === true) enabled.add(String(row["PK"]).slice("USER#".length));
+        }),
+      );
+      for (const row of Responses?.[table()] ?? []) {
+        if (row["pushEnabled"] !== true) continue;
+
+        const preferences = row["notificationPreferences"];
+        const savedPreference =
+          typeof preferences === "object" && preferences !== null && !Array.isArray(preferences)
+            ? (preferences as Record<string, unknown>)[category]
+            : undefined;
+        const enabled =
+          typeof savedPreference === "boolean"
+            ? savedPreference
+            : DEFAULT_NOTIFICATION_PREFERENCES[category];
+        if (enabled) deliverable.add(String(row["PK"]).slice("USER#".length));
+      }
+
+      const unprocessedKeys = UnprocessedKeys?.[table()]?.Keys;
+      if (!unprocessedKeys || unprocessedKeys.length === 0) break;
+      if (attempt >= BATCH_GET_MAX_RETRIES) {
+        throw new Error(
+          `DynamoDB BatchGet left ${unprocessedKeys.length} user preference keys unprocessed after ${BATCH_GET_MAX_RETRIES + 1} attempts`,
+        );
+      }
+
+      keys = unprocessedKeys.map((key) => {
+        if (typeof key["PK"] !== "string" || typeof key["SK"] !== "string") {
+          throw new Error("DynamoDB returned an invalid unprocessed user preference key");
+        }
+        return { PK: key["PK"], SK: key["SK"] };
+      });
+      await wait(BATCH_GET_RETRY_BASE_MS * 2 ** attempt);
     }
   }
-  return devices.filter((d) => enabled.has(d.userId));
+  return devices.filter((d) => deliverable.has(d.userId));
 }
 
 /** Deliverable devices for a set of users (dedup across target sets happens in the caller's Set). */
-export async function devicesForUsers(userIds: ReadonlySet<string>): Promise<PushDevice[]> {
+export async function devicesForUsers(
+  userIds: ReadonlySet<string>,
+  category: PushCategory,
+): Promise<PushDevice[]> {
   if (userIds.size === 0) return [];
   const all = await listAllDeviceRows();
-  return filterPushEnabled(all.map(toDevice).filter((d) => userIds.has(d.userId)));
+  return filterPushEnabled(all.map(toDevice).filter((d) => userIds.has(d.userId)), category);
 }
 
 /** Every deliverable device — the broadcast audience (design §7 voting open/closing pushes). */
-export async function allDevices(): Promise<PushDevice[]> {
+export async function allDevices(category: PushCategory): Promise<PushDevice[]> {
   const all = await listAllDeviceRows();
-  return filterPushEnabled(all.map(toDevice));
+  return filterPushEnabled(all.map(toDevice), category);
 }
 
 interface ExpoTicket {
@@ -260,12 +308,16 @@ export async function sendPush(
 /** Resolve a user set to devices and send (the §6.4 fanout tail). */
 export async function pushToUsers(
   userIds: ReadonlySet<string>,
+  category: PushCategory,
   notification: PushNotification,
 ): Promise<SendResult> {
-  return sendPush(await devicesForUsers(userIds), notification);
+  return sendPush(await devicesForUsers(userIds, category), notification);
 }
 
 /** Send to every opted-in device (design §7 broadcast rows). */
-export async function broadcastPush(notification: PushNotification): Promise<SendResult> {
-  return sendPush(await allDevices(), notification);
+export async function broadcastPush(
+  category: PushCategory,
+  notification: PushNotification,
+): Promise<SendResult> {
+  return sendPush(await allDevices(category), notification);
 }

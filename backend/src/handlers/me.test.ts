@@ -75,6 +75,11 @@ describe("GET /v1/me handler", () => {
       is18plus: true,
       pushEnabled: true,
       appearance: "system",
+      notificationPreferences: {
+        newVideosFromFollowedTargets: true,
+        competitionsAndVoting: true,
+        niltvAnnouncements: false,
+      },
       votes: { "evt-nilstar-s1": "ent-camila" },
       follows: ["ath-camila"],
       likes: ["c-floor-routine"],
@@ -87,15 +92,30 @@ describe("GET /v1/me handler", () => {
     expect(input["ExpressionAttributeValues"]).toEqual({ ":pk": "USER#u-1" });
   });
 
-  it("returns a saved appearance preference from the META row", async () => {
+  it("returns saved appearance and notification preferences from the META row", async () => {
+    const notificationPreferences = {
+      newVideosFromFollowedTargets: false,
+      competitionsAndVoting: true,
+      niltvAnnouncements: true,
+    };
     sendMock.mockResolvedValueOnce({
-      Items: [{ ...partitionRows[0], appearance: "dark" }, ...partitionRows.slice(1)],
+      Items: [
+        { ...partitionRows[0], appearance: "dark", notificationPreferences },
+        ...partitionRows.slice(1),
+      ],
     });
 
     const res = await invoke(authedEvent());
 
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.body ?? "").appearance).toBe("dark");
+    expect(JSON.parse(res.body ?? "")).toMatchObject({
+      userId: "u-1",
+      pushEnabled: true,
+      notificationPreferences,
+      follows: ["ath-camila"],
+      notificationFollows: [{ targetType: "channel", targetId: "ch-trueblue" }],
+    });
   });
 
   it("follows LastEvaluatedKey across pages", async () => {
@@ -130,6 +150,139 @@ describe("PATCH /v1/me handler", () => {
     sendMock.mockReset();
     process.env.TABLE_NAME = "niltv-test";
     delete process.env.ORIGIN_VERIFY_SECRET;
+  });
+
+  describe("PUT /v1/me/notification-preferences handler", () => {
+    beforeEach(() => {
+      sendMock.mockReset();
+      process.env.TABLE_NAME = "niltv-test";
+      delete process.env.ORIGIN_VERIFY_SECRET;
+    });
+
+    it("saves complete preferences for the JWT account and returns the updated MeResponse", async () => {
+      const notificationPreferences = {
+        newVideosFromFollowedTargets: false,
+        competitionsAndVoting: true,
+        niltvAnnouncements: true,
+      };
+      sendMock
+        .mockResolvedValueOnce({})
+        .mockResolvedValueOnce({
+          Items: [
+            { ...partitionRows[0], notificationPreferences },
+            ...partitionRows.slice(1),
+          ],
+        });
+
+      const res = await invoke({
+        ...authedEvent(),
+        body: JSON.stringify({ notificationPreferences, userId: "u-other" }),
+        requestContext: {
+          ...authedEvent().requestContext,
+          http: { method: "PUT", path: "/v1/me/notification-preferences" },
+        },
+      });
+
+      expect(res.statusCode).toBe(200);
+      expect(JSON.parse(res.body ?? "")).toMatchObject({
+        userId: "u-1",
+        name: "Test Fan",
+        email: "fan@example.com",
+        pushEnabled: true,
+        notificationPreferences,
+        follows: ["ath-camila"],
+        likes: ["c-floor-routine"],
+        votes: { "evt-nilstar-s1": "ent-camila" },
+        notificationFollows: [{ targetType: "channel", targetId: "ch-trueblue" }],
+      });
+      expect(sendMock).toHaveBeenCalledTimes(2);
+
+      const update = (sendMock.mock.calls[0]?.[0] as { input: Record<string, unknown> }).input;
+      expect(update).toMatchObject({
+        TableName: "niltv-test",
+        Key: { PK: "USER#u-1", SK: "META" },
+        ConditionExpression: "attribute_exists(PK)",
+        UpdateExpression: "SET notificationPreferences = :notificationPreferences",
+        ExpressionAttributeValues: { ":notificationPreferences": notificationPreferences },
+      });
+      expect(update["UpdateExpression"]).not.toContain("pushEnabled");
+
+      const query = (sendMock.mock.calls[1]?.[0] as { input: Record<string, unknown> }).input;
+      expect(query["ConsistentRead"]).toBe(true);
+      expect(query["ExpressionAttributeValues"]).toEqual({ ":pk": "USER#u-1" });
+    });
+
+    it("rejects missing, malformed, incomplete, and invalid preferences without writing", async () => {
+      for (const body of [
+        undefined,
+        "{",
+        JSON.stringify({}),
+        JSON.stringify({
+          notificationPreferences: {
+            newVideosFromFollowedTargets: true,
+            competitionsAndVoting: true,
+          },
+        }),
+        JSON.stringify({
+          notificationPreferences: {
+            newVideosFromFollowedTargets: true,
+            competitionsAndVoting: "yes",
+            niltvAnnouncements: false,
+          },
+        }),
+      ]) {
+        const res = await invoke({
+          ...authedEvent(),
+          body,
+          requestContext: {
+            ...authedEvent().requestContext,
+            http: { method: "PUT", path: "/v1/me/notification-preferences" },
+          },
+        });
+        expect(res.statusCode).toBe(400);
+        expect(JSON.parse(res.body ?? "")).toEqual({ error: "INVALID_REQUEST" });
+      }
+      expect(sendMock).not.toHaveBeenCalled();
+    });
+
+    it("returns 401 when the JWT subject is missing", async () => {
+      const res = await invoke({
+        body: JSON.stringify({
+          notificationPreferences: {
+            newVideosFromFollowedTargets: true,
+            competitionsAndVoting: true,
+            niltvAnnouncements: false,
+          },
+        }),
+        requestContext: { http: { method: "PUT" }, authorizer: { jwt: { claims: {} } } },
+      });
+      expect(res.statusCode).toBe(401);
+      expect(JSON.parse(res.body ?? "")).toEqual({ error: "UNAUTHORIZED" });
+      expect(sendMock).not.toHaveBeenCalled();
+    });
+
+    it("returns 404 and does not create preferences for a missing account", async () => {
+      sendMock.mockRejectedValueOnce(
+        Object.assign(new Error("no row"), { name: "ConditionalCheckFailedException" }),
+      );
+      const res = await invoke({
+        ...authedEvent(),
+        body: JSON.stringify({
+          notificationPreferences: {
+            newVideosFromFollowedTargets: true,
+            competitionsAndVoting: true,
+            niltvAnnouncements: false,
+          },
+        }),
+        requestContext: {
+          ...authedEvent().requestContext,
+          http: { method: "PUT", path: "/v1/me/notification-preferences" },
+        },
+      });
+      expect(res.statusCode).toBe(404);
+      expect(JSON.parse(res.body ?? "")).toEqual({ error: "NOT_FOUND" });
+      expect(sendMock).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("returns the updated account response after persisting displayName", async () => {
@@ -225,6 +378,7 @@ describe("PUT /v1/me/appearance handler", () => {
 
     const res = await invoke({
       ...authedEvent(),
+      rawPath: "/v1/me/appearance",
       body: JSON.stringify({ appearance, userId: "u-other" }),
       requestContext: {
         ...authedEvent().requestContext,
@@ -261,6 +415,7 @@ describe("PUT /v1/me/appearance handler", () => {
     for (const body of [undefined, "{", JSON.stringify({}), JSON.stringify({ appearance: "auto" })]) {
       const res = await invoke({
         ...authedEvent(),
+        rawPath: "/v1/me/appearance",
         body,
         requestContext: { ...authedEvent().requestContext, http: { method: "PUT" } },
       });
@@ -285,10 +440,146 @@ describe("PUT /v1/me/appearance handler", () => {
     );
     const res = await invoke({
       ...authedEvent(),
+      rawPath: "/v1/me/appearance",
       body: JSON.stringify({ appearance: "dark" }),
       requestContext: { ...authedEvent().requestContext, http: { method: "PUT" } },
     });
     expect(res.statusCode).toBe(404);
     expect(sendMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("PUT /v1/me/email handler", () => {
+  beforeEach(() => {
+    sendMock.mockReset();
+    process.env.TABLE_NAME = "niltv-test";
+    delete process.env.ORIGIN_VERIFY_SECRET;
+  });
+
+  const verifiedEmailEvent = (claims: Record<string, unknown> = {}) => ({
+    requestContext: {
+      authorizer: {
+        jwt: {
+          claims: { sub: "u-1", email: "new@example.com", email_verified: true, ...claims },
+        },
+      },
+      http: { method: "PUT", path: "/v1/me/email" },
+    },
+  });
+
+  it("syncs Cognito's verified address and removes the old newsletter subscription atomically", async () => {
+    sendMock
+      .mockResolvedValueOnce({ Item: { email: "old@example.com" } })
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({
+        Items: [
+          { ...partitionRows[0], email: "new@example.com" },
+          ...partitionRows.slice(1),
+        ],
+      });
+
+    const res = await invoke(verifiedEmailEvent({ email: "New@Example.com" }));
+
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body ?? "")).toMatchObject({
+      userId: "u-1",
+      email: "new@example.com",
+    });
+    expect(sendMock).toHaveBeenCalledTimes(3);
+
+    const transaction = (sendMock.mock.calls[1]?.[0] as { input: Record<string, unknown> }).input;
+    expect(transaction["TransactItems"]).toEqual([
+      {
+        Update: expect.objectContaining({
+          TableName: "niltv-test",
+          Key: { PK: "USER#u-1", SK: "META" },
+          ConditionExpression: "attribute_exists(PK) AND #email = :previousEmail",
+          UpdateExpression: "SET #email = :email",
+          ExpressionAttributeNames: { "#email": "email" },
+          ExpressionAttributeValues: {
+            ":email": "new@example.com",
+            ":previousEmail": "old@example.com",
+          },
+        }),
+      },
+      {
+        Delete: {
+          TableName: "niltv-test",
+          Key: { PK: "SUB#old@example.com", SK: "META" },
+        },
+      },
+    ]);
+
+    const query = (sendMock.mock.calls[2]?.[0] as { input: Record<string, unknown> }).input;
+    expect(query["ConsistentRead"]).toBe(true);
+  });
+
+  it("rejects an unverified or malformed email claim without writing", async () => {
+    for (const claims of [
+      { email_verified: false },
+      { email_verified: "false" },
+      { email: "not-an-email", email_verified: true },
+      { email: undefined, email_verified: true },
+    ]) {
+      const res = await invoke(verifiedEmailEvent(claims));
+      expect(res.statusCode).toBe(400);
+    }
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  it("returns 404 when the account row no longer exists", async () => {
+    sendMock.mockResolvedValueOnce({});
+
+    const res = await invoke(verifiedEmailEvent());
+
+    expect(res.statusCode).toBe(404);
+    expect(sendMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns 404 if the account is removed during the sync transaction", async () => {
+    sendMock
+      .mockResolvedValueOnce({ Item: { email: "old@example.com" } })
+      .mockRejectedValueOnce(Object.assign(new Error("transaction cancelled"), {
+        name: "TransactionCanceledException",
+      }))
+      .mockResolvedValueOnce({});
+
+    const res = await invoke(verifiedEmailEvent());
+
+    expect(res.statusCode).toBe(404);
+    expect(sendMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("treats a concurrent sync that already applied the verified email as success", async () => {
+    sendMock
+      .mockResolvedValueOnce({ Item: { email: "old@example.com" } })
+      .mockRejectedValueOnce(Object.assign(new Error("concurrent update"), {
+        name: "TransactionCanceledException",
+      }))
+      .mockResolvedValueOnce({ Item: { email: "new@example.com" } })
+      .mockResolvedValueOnce({
+        Items: [
+          { ...partitionRows[0], email: "new@example.com" },
+          ...partitionRows.slice(1),
+        ],
+      });
+
+    const res = await invoke(verifiedEmailEvent());
+
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body ?? "").email).toBe("new@example.com");
+    expect(sendMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("does not mask a cancelled transaction when the row still has a different email", async () => {
+    sendMock
+      .mockResolvedValueOnce({ Item: { email: "old@example.com" } })
+      .mockRejectedValueOnce(Object.assign(new Error("conflicting change"), {
+        name: "TransactionCanceledException",
+      }))
+      .mockResolvedValueOnce({ Item: { email: "other@example.com" } });
+
+    await expect(invoke(verifiedEmailEvent())).rejects.toThrow("conflicting change");
+    expect(sendMock).toHaveBeenCalledTimes(3);
   });
 });
